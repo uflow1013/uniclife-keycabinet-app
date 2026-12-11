@@ -60,7 +60,7 @@ export function SectionTitle({ title, description, action }: { title: string; de
   );
 }
 
-export function ActionButton({ label, icon, onPress, tone = 'brand', disabled = false, compact = false }: { label: string; icon?: AppIconName; onPress: () => void; tone?: 'brand' | 'danger' | 'neutral'; disabled?: boolean; compact?: boolean }) {
+export function ActionButton({ label, icon, onPress, tone = 'brand', disabled = false, compact = false, className = '' }: { label: string; icon?: AppIconName; onPress: () => void; tone?: 'brand' | 'danger' | 'neutral'; disabled?: boolean; compact?: boolean; className?: string }) {
   const buttonClass = tone === 'brand'
     ? 'border-brand bg-brand'
     : tone === 'danger'
@@ -71,11 +71,11 @@ export function ActionButton({ label, icon, onPress, tone = 'brand', disabled = 
   return (
     <Pressable
       accessibilityRole="button"
-      className={`${compact ? 'min-h-11 px-3' : 'min-h-[50px] px-4'} flex-row items-center justify-center gap-2 rounded-control border ${buttonClass} ${disabled ? 'opacity-40' : 'active:opacity-75'}`}
+      className={`${compact ? 'min-h-11 px-3' : 'min-h-[50px] px-4'} flex-row items-center justify-center gap-2 rounded-control border ${buttonClass} ${disabled ? 'opacity-40' : 'active:opacity-75'} ${className}`}
       disabled={disabled}
       onPress={onPress}>
       {icon ? <AppIcon name={icon} size={compact ? 18 : 21} tone={tone === 'neutral' ? 'foreground' : 'onBrand'} /> : null}
-      <AppText className="text-center" variant="label" tone={textTone}>{label}</AppText>
+      <AppText className="min-w-0 shrink text-center" variant="label" tone={textTone}>{label}</AppText>
     </Pressable>
   );
 }

@@ -20,11 +20,11 @@
 
 ## 用户入口：固定二维码与下载页
 
-给用户的入口只有一个二维码，它指向 GitHub Pages 下载页 `https://ytwl1013.github.io/uniclife-keycabinet-app/`。页面会识别手机系统：iPhone 用户进入说明页，Android 用户进入说明页后下载 APK。二维码永远不用重印。
+给用户的入口只有一个二维码，它指向 GitHub Pages 下载页 `https://uflow1013.github.io/uniclife-keycabinet-app/`。页面会识别手机系统：iPhone 按钮直接打开 App Store 产品页，Android 用户进入说明页后下载 APK。只要下载页地址不变，更新应用版本无需重印二维码。
 
 下载页源码在本仓库 `site/`，**和其他代码走同样的 `dev → main` PR 流程**，合并到 `main` 后由 `.github/workflows/pages.yml` 自动发布（只发布 `site/` 生成的页面）。要改说明文字或链接，编辑 `site/generate_download.py` 顶部的常量和文案即可。
 
-**iOS 上架后的一次性动作：** 在 `site/generate_download.py` 里把 `APP_STORE_URL` 填成 App Store 链接，合并到 `main`。在此之前 iPhone 页不显示按钮，只提示用户去 App Store 搜索 UnicLife。详见 [download-qr/README.md](download-qr/README.md)。
+**iOS 固定下载链接：** `site/generate_download.py` 的 `APP_STORE_URL` 已配置为 `https://apps.apple.com/app/id6809292074`，中英文首页的 iPhone 按钮直接打开该链接。链接不写国家或版本号，同一应用后续更新无需改链接。各地区能否下载由 App Store Connect 的销售范围和上架状态决定，详见 [download-qr/README.md](download-qr/README.md)。
 
 ## 二、从改代码到合入 main（所有改动共用）
 
@@ -236,7 +236,7 @@ iOS 没有 GitHub Actions 工作流，目前由本地命令触发 EAS 构建。i
    - 运行 iOS 的 EAS 构建并提交 TestFlight。
 7. 如果只有 JS 改动：在 Actions 里运行 **Publish EAS Update**，分支选 `main`。
 8. 真机验证后，iOS 在 App Store Connect 提交审核。
-9. iOS 通过审核并上架后，把 App Store 链接填进 `site/generate_download.py` 的 `APP_STORE_URL`，走 PR 合并到 `main`，下载页的 iPhone 按钮就会出现。
+9. iOS 通过审核并上架后，验证下载页的 iPhone 按钮能打开 `https://apps.apple.com/app/id6809292074`，并核对目标国家/地区可下载。该链接已固定配置，后续版本无需重复修改；网页改动仍走 PR 合并到 `main` 后发布。
 
 ## 八、发布前检查清单
 

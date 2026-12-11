@@ -1,8 +1,9 @@
+import { cabinetQrPayloadSchema } from '@uniclife/shared';
 import { CameraView, scanFromURLAsync } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 
 import { QrResolution, useApp } from '@/app-state';
@@ -33,6 +34,7 @@ type ScanErrorKind =
   | 'invalid'
   | 'offline'
   | 'session'
+  | 'forbidden'
   | 'generic'
   | 'imagePermission'
   | 'imageQrNotFound'
@@ -115,20 +117,12 @@ function ScannerPreview({
 
 function ProductConfirmation({
   alreadyBound,
-  binding,
-  onConfirm,
   onNameChange,
-  onOpen,
-  onReset,
   resolution,
   cabinetName,
 }: {
   alreadyBound: boolean;
-  binding: boolean;
-  onConfirm: () => void;
   onNameChange: (value: string) => void;
-  onOpen: () => void;
-  onReset: () => void;
   resolution: QrResolution;
   cabinetName: string;
 }) {
@@ -203,30 +197,61 @@ function ProductConfirmation({
           tone="warning"
         />
       ) : null}
-
-      <View className="gap-3">
-        <ActionButton
-          disabled={binding}
-          icon={alreadyBound ? 'arrowForward' : 'shield'}
-          label={
-            alreadyBound
-              ? t('scan.openCabinet')
-              : binding
-                ? t('scan.binding')
-                : initializing
-                  ? t('cabinetScan.initializeAction')
-                  : t('cabinetScan.joinAction')
-          }
-          onPress={alreadyBound ? onOpen : onConfirm}
-        />
-        <ActionButton
-          disabled={binding}
-          label={t('scan.scanAnother')}
-          onPress={onReset}
-          tone="neutral"
-        />
-      </View>
     </View>
+  );
+}
+
+function ProductConfirmationActions({
+  alreadyBound,
+  binding,
+  onConfirm,
+  onOpen,
+  onReset,
+  resolution,
+}: {
+  alreadyBound: boolean;
+  binding: boolean;
+  onConfirm: () => void;
+  onOpen: () => void;
+  onReset: () => void;
+  resolution: QrResolution;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <SafeAreaView className="border-t border-line bg-background" edges={['bottom']}>
+      <View
+        className="mx-auto w-full max-w-content flex-row items-stretch gap-3 px-screen py-3"
+        testID="scan-confirmation-actions">
+        <View className="min-w-0 flex-[7]">
+          <ActionButton
+            className="flex-1"
+            disabled={binding}
+            icon={alreadyBound ? 'arrowForward' : 'shield'}
+            label={
+              alreadyBound
+                ? t('scan.openCabinet')
+                : binding
+                  ? t('scan.binding')
+                  : resolution.kind === 'initialize'
+                    ? t('cabinetScan.initializeAction')
+                    : t('cabinetScan.joinAction')
+            }
+            onPress={alreadyBound ? onOpen : onConfirm}
+          />
+        </View>
+        <View className="min-w-0 flex-[3]">
+          <ActionButton
+            className="flex-1"
+            compact
+            disabled={binding}
+            label={t('scan.scanAnother')}
+            onPress={onReset}
+            tone="neutral"
+          />
+        </View>
+      </View>
+    </SafeAreaView>
   );
 }
 
@@ -338,21 +363,6 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
     if (!binding && !resolving) wasOnline.current = state.online;
   }, [binding, errorKind, recoverScanner, resolving, state.online]);
 
-  const retryNetwork = async () => {
-    try {
-      await actions.refreshIfStale();
-      recoverScanner();
-    } catch {
-      setErrorKind('offline');
-    }
-  };
-
-  useEffect(() => {
-    if (errorKind !== 'invalid') return undefined;
-    const retryTimer = setTimeout(resetScanner, 1800);
-    return () => clearTimeout(retryTimer);
-  }, [errorKind, resetScanner]);
-
   const classifyError = useCallback((error: unknown): ScanErrorKind => {
     if (!isApiError(error)) {
       return 'generic';
@@ -360,20 +370,36 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
     if (isNetworkApiError(error)) {
       return 'offline';
     }
-    if (error.code === 'SESSION_EXPIRED' || error.code === 'SESSION_REQUIRED') {
+    if (error.status === 401 || error.code === 'SESSION_EXPIRED' || error.code === 'SESSION_REQUIRED') {
       return 'session';
+    }
+    if (error.status === 403) {
+      return 'forbidden';
     }
     if (
       error.code === 'QR_NOT_FOUND' ||
       error.code === 'QR_DISABLED' ||
       error.code === 'SKU_NOT_FOUND' ||
       error.code === 'CABINET_NOT_FOUND' ||
-      error.code.startsWith('JOIN_INVITATION_')
+      error.code === 'JOIN_INVITATION_NOT_FOUND' ||
+      error.code === 'JOIN_INVITATION_REVOKED' ||
+      error.code === 'JOIN_INVITATION_USED' ||
+      error.code === 'JOIN_INVITATION_EXPIRED' ||
+      error.code === 'JOIN_INVITATION_INVALID'
     ) {
       return 'invalid';
     }
     return 'generic';
   }, []);
+
+  const retryNetwork = async () => {
+    try {
+      await actions.refreshIfStale();
+      recoverScanner();
+    } catch (error) {
+      setErrorKind(classifyError(error));
+    }
+  };
 
   const resolveCode = useCallback(
     async (code: string) => {
@@ -383,7 +409,13 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
       scanLockRef.current = true;
       setErrorKind(null);
 
-      const modeMismatch = getScanModeMismatch(mode, code);
+      const parsedCode = cabinetQrPayloadSchema.safeParse(code);
+      if (!parsedCode.success) {
+        setErrorKind('invalid');
+        return;
+      }
+      const normalizedCode = parsedCode.data;
+      const modeMismatch = getScanModeMismatch(mode, normalizedCode);
       if (modeMismatch) {
         setErrorKind(modeMismatch);
         return;
@@ -392,10 +424,10 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
       setResolving(true);
 
       try {
-        const nextResolution = await actions.resolveQr({ code });
+        const nextResolution = await actions.resolveQr({ code: normalizedCode });
         requestSequenceRef.current += 1;
         actionRequestIdRef.current = `scan-${Date.now()}-${requestSequenceRef.current}`;
-        setScannedCode(code);
+        setScannedCode(normalizedCode);
         setResolution(nextResolution);
         setCabinetName(
           nextResolution.kind === 'initialize'
@@ -403,7 +435,11 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
             : '',
         );
       } catch (error) {
-        setErrorKind(classifyError(error));
+        setErrorKind(
+          isApiError(error) && error.status === 400 && error.code === 'VALIDATION_ERROR'
+            ? 'invalid'
+            : classifyError(error),
+        );
       } finally {
         setResolving(false);
       }
@@ -578,15 +614,6 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
         title={t('common.loading')}
       />
     );
-  } else if (!state.online || errorKind === 'offline') {
-    mainContent = (
-      <StatePanel
-        action={<ActionButton label={t('common.retry')} onPress={() => void retryNetwork()} />}
-        description={t('scan.offlineDescription')}
-        icon="error"
-        title={t('scan.offlineTitle')}
-      />
-    );
   } else if (sessionUnavailable || errorKind === 'session') {
     mainContent = (
       <StatePanel
@@ -595,11 +622,22 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
         title={t('scan.sessionExpiredTitle')}
       />
     );
+  } else if ((!state.online && !errorKind) || errorKind === 'offline') {
+    mainContent = (
+      <StatePanel
+        action={<ActionButton label={t('common.retry')} onPress={() => void retryNetwork()} />}
+        description={t('scan.offlineDescription')}
+        icon="error"
+        title={t('scan.offlineTitle')}
+      />
+    );
   } else if (errorKind) {
     let title = t('scan.title');
     let description = t('scan.actionFailed');
 
-    if (errorKind === 'productQrInJoinMode') {
+    if (errorKind === 'forbidden') {
+      description = t('errors.forbidden');
+    } else if (errorKind === 'productQrInJoinMode') {
       title = t('scan.productQrInJoinTitle');
       description = t('scan.productQrInJoinDescription');
     } else if (errorKind === 'joinQrInInitializeMode') {
@@ -639,7 +677,11 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
             <ActionButton
               icon={errorKind === 'imageQrNotFound' ? 'photo' : 'scan'}
               label={t('common.retry')}
-              onPress={resetScanner}
+              onPress={
+                errorKind === 'generic' || errorKind === 'forbidden'
+                  ? recoverScanner
+                  : resetScanner
+              }
               tone="neutral"
             />
           )
@@ -653,15 +695,7 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
     mainContent = (
       <ProductConfirmation
         alreadyBound={alreadyBound}
-        binding={binding}
-        onConfirm={() => void confirmQrAction()}
         onNameChange={setCabinetName}
-        onOpen={() => {
-          if (resolution.kind === 'join') {
-            openCabinet(resolution.cabinet.id);
-          }
-        }}
-        onReset={resetScanner}
         resolution={resolution}
         cabinetName={cabinetName}
       />
@@ -758,36 +792,55 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
-      <View className="bg-background">
-        <View className="mx-auto w-full max-w-content px-screen py-3">
-          <ScreenHeader onBack={() => router.back()} title={t('scan.title')} />
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      className="flex-1 bg-background">
+      <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
+        <View className="bg-background">
+          <View className="mx-auto w-full max-w-content px-screen py-3">
+            <ScreenHeader onBack={() => router.back()} title={t('scan.title')} />
+          </View>
         </View>
-      </View>
 
-      <ScrollView
-        className="min-w-0 flex-1"
-        contentContainerClassName="mx-auto w-full max-w-content gap-section px-screen pb-screen pt-screen"
-        contentInsetAdjustmentBehavior="never"
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}>
-        {mainContent}
-        {state.hydrated &&
-        state.online &&
-        !sessionUnavailable &&
-        !resolution &&
-        !resolving &&
-        !binding &&
-        !errorKind ? (
-          <ActionButton
-            disabled={readingImage}
-            icon="photo"
-            label={readingImage ? t('scan.readingImage') : t('scan.chooseQrImage')}
-            onPress={() => void selectQrImage()}
-            tone="neutral"
+        <ScrollView
+          className="min-w-0 flex-1"
+          contentContainerClassName="mx-auto w-full max-w-content gap-section px-screen pb-screen pt-screen"
+          contentInsetAdjustmentBehavior="never"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          testID="scan-content">
+          {mainContent}
+          {state.hydrated &&
+          state.online &&
+          !sessionUnavailable &&
+          !resolution &&
+          !resolving &&
+          !binding &&
+          !errorKind ? (
+            <ActionButton
+              disabled={readingImage}
+              icon="photo"
+              label={readingImage ? t('scan.readingImage') : t('scan.chooseQrImage')}
+              onPress={() => void selectQrImage()}
+              tone="neutral"
+            />
+          ) : null}
+        </ScrollView>
+        {state.hydrated && state.online && !sessionUnavailable && !errorKind && resolution ? (
+          <ProductConfirmationActions
+            alreadyBound={alreadyBound}
+            binding={binding}
+            onConfirm={() => void confirmQrAction()}
+            onOpen={() => {
+              if (resolution.kind === 'join') {
+                openCabinet(resolution.cabinet.id);
+              }
+            }}
+            onReset={resetScanner}
+            resolution={resolution}
           />
         ) : null}
-      </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }

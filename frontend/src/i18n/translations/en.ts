@@ -141,7 +141,7 @@ export const en = {
     chooseQrImage: 'Choose QR image', readingImage: 'Reading QR image…', imagePermissionTitle: 'Photo access required', imagePermissionDescription: 'Allow photo access to choose and read a QR image from your library.', imageQrNotFoundTitle: 'No QR code found', imageQrNotFoundDescription: 'The selected image does not contain a readable QR code. Choose a clearer image and try again.', imageReadFailedTitle: 'Image could not be read', imageReadFailedDescription: 'Choose another QR image and try again.',
     confirmTitle: 'Confirm product', sku: 'SKU', model: 'Model', color: 'Finish', deviceUuid: 'Cabinet UUID', unboundDevice: 'New cabinet — not bound yet', capacity: '%{count} slots', modeOwner: 'Initialize as Super Admin', modeMember: 'Join as Admin', cabinetName: 'Cabinet name', cabinetNamePlaceholder: 'Enter a cabinet name',
     bindingNotice: 'Initialization grants Super Admin; invitation joining grants Admin. The action creates an activity event.', bindAction: 'Continue', binding: 'Saving…', boundTitle: 'Cabinet connected', boundDescription: 'The account can now access %{cabinet}.', openCabinet: 'Open cabinet', scanAnother: 'Scan another code',
-    alreadyBoundTitle: 'Already connected', alreadyBoundDescription: 'This account is already a member of the cabinet.', actionFailed: 'The action could not be completed. Check the network and session.',
+    alreadyBoundTitle: 'Already connected', alreadyBoundDescription: 'This account is already a member of the cabinet.', actionFailed: 'This action cannot be completed right now. Please try again later.',
   },
   cabinetScan: {
     newCabinet: 'New cabinet',

@@ -34,19 +34,19 @@ key,cabinet,checkout,return,borrower,overdue,audit,access,inventory,scanner
 技术支持网址 / Support URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/support/
+https://uflow1013.github.io/uniclife-legal/support/
 ```
 
 隐私政策网址 / Privacy Policy URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/
+https://uflow1013.github.io/uniclife-legal/privacy/
 ```
 
 用户隐私选择网址 / User Privacy Choices URL (optional)
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy-choices/
+https://uflow1013.github.io/uniclife-legal/privacy-choices/
 ```
 
 营销网址 / Marketing URL：选填，可留空。
@@ -91,11 +91,11 @@ A supported UnicLife key cabinet and a valid account are required. Some features
 本地语言隐私政策 / Localized privacy policy
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/
+https://uflow1013.github.io/uniclife-legal/privacy/
 ```
 
 本地语言站外删号入口 / Localized account deletion
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/delete-account/
+https://uflow1013.github.io/uniclife-legal/delete-account/
 ```

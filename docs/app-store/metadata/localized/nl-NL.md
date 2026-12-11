@@ -34,19 +34,19 @@ sleutel,kast,uitgifte,retour,lener,achterstallig,beheer,registratie,scanner
 技术支持网址 / Support URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/support/nl/
+https://uflow1013.github.io/uniclife-legal/support/nl/
 ```
 
 隐私政策网址 / Privacy Policy URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/nl/
+https://uflow1013.github.io/uniclife-legal/privacy/nl/
 ```
 
 用户隐私选择网址 / User Privacy Choices URL (optional)
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy-choices/nl/
+https://uflow1013.github.io/uniclife-legal/privacy-choices/nl/
 ```
 
 营销网址 / Marketing URL：选填，可留空。
@@ -91,11 +91,11 @@ Een ondersteunde UnicLife sleutelkast en een geldig account zijn vereist. Voor s
 本地语言隐私政策 / Localized privacy policy
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/nl/
+https://uflow1013.github.io/uniclife-legal/privacy/nl/
 ```
 
 本地语言站外删号入口 / Localized account deletion
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/delete-account/nl/
+https://uflow1013.github.io/uniclife-legal/delete-account/nl/
 ```
