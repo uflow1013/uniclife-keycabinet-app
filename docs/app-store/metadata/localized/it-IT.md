@@ -35,19 +35,19 @@ chiavi,armadietto,prestito,restituzione,utente,scadenza,registro,inventario,scan
 技术支持网址 / Support URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/support/it/
+https://uflow1013.github.io/uniclife-legal/support/it/
 ```
 
 隐私政策网址 / Privacy Policy URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/it/
+https://uflow1013.github.io/uniclife-legal/privacy/it/
 ```
 
 用户隐私选择网址 / User Privacy Choices URL (optional)
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy-choices/it/
+https://uflow1013.github.io/uniclife-legal/privacy-choices/it/
 ```
 
 营销网址 / Marketing URL：选填，可留空。
@@ -93,11 +93,11 @@ Sono necessari un armadietto UnicLife supportato e un account valido. Alcune fun
 本地语言隐私政策 / Localized privacy policy
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/it/
+https://uflow1013.github.io/uniclife-legal/privacy/it/
 ```
 
 本地语言站外删号入口 / Localized account deletion
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/delete-account/it/
+https://uflow1013.github.io/uniclife-legal/delete-account/it/
 ```

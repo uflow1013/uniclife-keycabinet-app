@@ -35,19 +35,19 @@ UnicLife 是配合受支持的 UnicLife 智能钥匙柜使用的钥匙管理应�
 技术支持网址 / Support URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/support/zh-cn/
+https://uflow1013.github.io/uniclife-legal/support/zh-cn/
 ```
 
 隐私政策网址 / Privacy Policy URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/zh-cn/
+https://uflow1013.github.io/uniclife-legal/privacy/zh-cn/
 ```
 
 用户隐私选择网址 / User Privacy Choices URL (optional)
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy-choices/zh-cn/
+https://uflow1013.github.io/uniclife-legal/privacy-choices/zh-cn/
 ```
 
 营销网址 / Marketing URL：选填，可留空。
@@ -93,11 +93,11 @@ UnicLife 是配合受支持的 UnicLife 智能钥匙柜使用的钥匙管理应�
 本地语言隐私政策 / Localized privacy policy
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/zh-cn/
+https://uflow1013.github.io/uniclife-legal/privacy/zh-cn/
 ```
 
 本地语言站外删号入口 / Localized account deletion
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/delete-account/zh-cn/
+https://uflow1013.github.io/uniclife-legal/delete-account/zh-cn/
 ```

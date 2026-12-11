@@ -4,20 +4,21 @@ Users scan one printed QR code. It opens the download page hosted on GitHub Page
 and the page sends each visitor to the right place:
 
 ```text
-QR code ──> https://ytwl1013.github.io/uniclife-keycabinet-app/
-                 ├─ iPhone  : /ios/      ──> instructions (App Store link once the app is live)
+QR code ──> https://uflow1013.github.io/uniclife-keycabinet-app/
+                 ├─ iPhone  : https://apps.apple.com/app/id6809292074
                  └─ Android : /android/  ──> GitHub Release asset uniclife-android.apk
 ```
 
-The QR code never changes. Changing where a platform downloads from, or adding
-instructions, only requires editing the page and merging to `main`.
+As long as the download page address stays the same, the QR code does not need
+to change. Changing where a platform downloads from, or adding instructions,
+only requires editing the page and merging to `main`.
 
 The printed QR code is [uniclife-download-qr.png](./uniclife-download-qr.png).
 The vector version for print is [uniclife-download-qr.svg](./uniclife-download-qr.svg).
 Both encode:
 
 ```text
-https://ytwl1013.github.io/uniclife-keycabinet-app/
+https://uflow1013.github.io/uniclife-keycabinet-app/
 ```
 
 ## Where the pages live
@@ -31,8 +32,10 @@ The pages are part of this repository, in [`site/`](../../site):
 The generated site has the home page (picks the visitor's system and highlights
 it), `/ios/`, `/android/`, and a Simplified Chinese copy of each under `zh-cn/`.
 Privacy and Support links point at the separate legal site
-(`ytwl1013/uniclife-legal`), which keeps its own URLs because they are registered
-in App Store Connect and Google Play Console.
+(`https://uflow1013.github.io/uniclife-legal/`). When the Pages account or domain
+changes, update `LEGAL_BASE` in `site/generate_download.py` and the URLs entered
+in App Store Connect and Google Play Console. The old account's Pages URLs may
+return 404 instead of redirecting.
 
 Preview locally:
 
@@ -56,11 +59,12 @@ repository, including `docs/` and the `.ipa` build file stored there.
 
 Edit the constants at the top of `site/generate_download.py`:
 
-- `APP_STORE_URL`: empty by default. While empty, the iPhone page shows no button
-  and tells visitors to search the App Store for `APP_STORE_SEARCH_NAME`. Once
-  the app is live, paste the App Store link (for example
-  `https://apps.apple.com/app/id6809292074`) and the button and button-based
-  steps appear automatically.
+- `APP_STORE_URL`: `https://apps.apple.com/app/id6809292074`, using the app's
+  Apple ID from `frontend/eas.json` (`submit.production.ios.ascAppId`). Both
+  homepage languages link directly to this product page. Keep the URL free of
+  country codes, version numbers and language parameters; later releases of the
+  same app keep the same link. If cleared, the homepage links to the iPhone guide
+  and the guide falls back to searching for `APP_STORE_SEARCH_NAME`.
 - `ANDROID_APK_URL`: the GitHub Release `latest` asset. Change it only if the APK
   moves to another host.
 
@@ -92,10 +96,21 @@ visitors can no longer download the APK; set `ANDROID_APK_URL` in
 
 ## iPhone
 
-Until the app is live on the App Store, the iPhone page tells visitors to search
-for UnicLife in the App Store (no link, no button). After release, set
-`APP_STORE_URL` (see above) to show the "Open in App Store" button. TestFlight
-links are invitation-based and should not be used on the public page.
+The homepage's "Open in App Store" button goes directly to
+`https://apps.apple.com/app/id6809292074`. The existing `/ios/` and `/ios/zh-cn/`
+guides also offer that same button for visitors using a saved guide URL.
+
+The link identifies the app, not an individual release. A new version submitted
+under the same App Store Connect app record does not require updating this URL
+or the printed QR code. Apple determines the storefront; the website language
+does not choose a country. The available version and ability to download depend
+on the customer's Apple Account country/region, the app's distribution settings
+and device compatibility. A country-neutral link does not make the app available
+in regions that have not been enabled for distribution. Manage those regions in
+App Store Connect under **Pricing and Availability → App Availability**; see
+[Apple's availability documentation](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/).
+
+TestFlight links are invitation-based and should not be used on the public page.
 Publishing a new iOS version is done with EAS Build and Submit, then App Store
 review; see [../release-process.md](../release-process.md).
 
@@ -126,6 +141,12 @@ the repository or in an `EXPO_PUBLIC_*` variable.
 ## Regenerating the QR code
 
 Only needed if the download page address changes (default is the Pages address above):
+
+```bash
+pnpm download:qr
+```
+
+To generate a QR code for another address:
 
 ```bash
 DOWNLOAD_PAGE_URL=https://example.com/ \
