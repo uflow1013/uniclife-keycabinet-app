@@ -8,12 +8,13 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parent
 OUTPUT = SITE / "dist"
 
-# Leave empty until the app is live on the App Store. While empty, the iPhone page
-# hides the button and tells visitors to search the App Store instead.
-APP_STORE_URL = ""
+# This Apple ID identifies the app across releases. Leave out country and
+# version parameters so Apple can resolve the visitor's App Store storefront.
+# An empty URL retains the search instructions for an unpublished app.
+APP_STORE_URL = "https://apps.apple.com/app/id6809292074"
 APP_STORE_SEARCH_NAME = "UnicLife"
 ANDROID_APK_URL = "https://github.com/ytwl1013/uniclife-keycabinet-app/releases/latest/download/uniclife-android.apk"
-LEGAL_BASE = "https://ytwl1013.github.io/uniclife-legal"
+LEGAL_BASE = "https://uflow1013.github.io/uniclife-legal"
 
 LOCALES = ("en", "zh-cn")
 LOCALE_LABELS = {"en": "English", "zh-cn": "简体中文"}
@@ -22,6 +23,7 @@ HTML_LANG = {"en": "en", "zh-cn": "zh-CN"}
 TEXT = {
     "en": {
         "brand": "UnicLife Key Cabinet",
+        "brand_product": "Key Cabinet",
         "nav_download": "Download",
         "nav_support": "Support",
         "nav_privacy": "Privacy Policy",
@@ -84,6 +86,7 @@ TEXT = {
     },
     "zh-cn": {
         "brand": "UnicLife 钥匙柜",
+        "brand_product": "钥匙柜",
         "nav_download": "下载",
         "nav_support": "支持",
         "nav_privacy": "隐私政策",
@@ -174,7 +177,17 @@ def language_nav(locale, page):
         links.append(
             f'<a{current} lang="{HTML_LANG[other]}" href="{link_to(locale, page, page, other)}">{LOCALE_LABELS[other]}</a>'
         )
-    return f'<nav class="languages" aria-label="Languages"><span>{escape(TEXT[locale]["language"])}</span>{"".join(links)}</nav>'
+    return f'<nav class="languages" aria-label="{escape(TEXT[locale]["language"])}">{"".join(links)}</nav>'
+
+
+def icon(name):
+    paths = {
+        "phone": '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 5h4M11 18h2"/>',
+        "android": '<path d="m7 5-2-3m12 3 2-3M4 13v-2a8 8 0 0 1 16 0v2zM4 16h16M7 16v5m10-5v5"/><path d="M9 8h.01M15 8h.01"/>',
+        "arrow": '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+        "check": '<path d="m5 12 4 4L19 6"/>',
+    }
+    return f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{paths[name]}</svg>'
 
 
 def legal_link(locale, section):
@@ -185,16 +198,21 @@ def legal_link(locale, section):
 def shell(locale, page, title, description, body):
     t = TEXT[locale]
     prefix = prefix_for(locale, page)
+    current = ' aria-current="page"' if page == "home" else ""
     nav = (
-        f'<a href="{link_to(locale, page, "home")}">{escape(t["nav_download"])}</a>'
+        f'<a{current} href="{link_to(locale, page, "home")}">{escape(t["nav_download"])}</a>'
+        f'<a href="{legal_link(locale, "privacy")}">{escape(t["nav_privacy"])}</a>'
+        f'<a href="{legal_link(locale, "support")}">{escape(t["nav_support"])}</a>'
+    )
+    footer_nav = (
         f'<a href="{legal_link(locale, "privacy")}">{escape(t["nav_privacy"])}</a>'
         f'<a href="{legal_link(locale, "support")}">{escape(t["nav_support"])}</a>'
     )
     return f'''<!doctype html>
 <html lang="{HTML_LANG[locale]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow"><title>{escape(title)} | {escape(t["brand"])}</title><meta name="description" content="{escape(description)}"><link rel="icon" href="{prefix}favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="{prefix}assets/site.css"></head><body>
-<header class="top"><div class="wrap"><a class="brand" href="{link_to(locale, page, "home")}">{escape(t["brand"])}</a><nav class="nav" aria-label="Main navigation">{nav}</nav></div></header>
-<main class="wrap"><div class="hero"><span class="eyebrow">{escape(t["eyebrow"])}</span><h1>{escape(title)}</h1><p class="lede">{escape(description)}</p></div>{language_nav(locale, page)}{body}</main>
-<footer class="footer"><div class="wrap"><span>© 2026 {escape(t["brand"])}</span><nav aria-label="Footer navigation">{nav}</nav></div></footer></body></html>
+<header class="top"><div class="wrap"><a class="brand" href="{link_to(locale, page, "home")}" aria-label="{escape(t["brand"])}"><img src="{prefix}favicon.svg" alt="" width="38" height="38"><span class="brand-copy"><span class="brand-name">UnicLife</span><span class="brand-product">{escape(t["brand_product"])}</span></span></a><nav class="nav" aria-label="Main navigation">{nav}</nav>{language_nav(locale, page)}</div></header>
+<main class="wrap"><div class="hero"><span class="eyebrow">{escape(t["eyebrow"])}</span><h1>{escape(title)}</h1><p class="lede">{escape(description)}</p></div>{body}</main>
+<footer class="footer"><div class="wrap"><div class="footer-content"><span>© 2026 {escape(t["brand"])}</span><nav aria-label="Footer navigation">{footer_nav}</nav></div></div></footer></body></html>
 '''
 
 
@@ -210,15 +228,17 @@ def notes_panel(title, notes):
 
 def render_home(locale):
     t = TEXT[locale]
-    ios_href = link_to(locale, "home", "ios")
+    ios_href = APP_STORE_URL or link_to(locale, "home", "ios")
+    ios_label = t["ios_button"] if APP_STORE_URL else t["ios_card_button"]
     android_href = link_to(locale, "home", "android")
     cards = (
-        f'<section class="card platform" data-platform="ios"><span class="badge" hidden>{escape(t["recommended"])}</span><h2>{escape(t["ios_card_title"])}</h2><p>{escape(t["ios_card_text"])}</p><a class="button" href="{ios_href}">{escape(t["ios_card_button"])}</a></section>'
-        f'<section class="card platform" data-platform="android"><span class="badge" hidden>{escape(t["recommended"])}</span><h2>{escape(t["android_card_title"])}</h2><p>{escape(t["android_card_text"])}</p><a class="button" href="{android_href}">{escape(t["android_card_button"])}</a></section>'
+        f'<section class="card platform" data-platform="ios"><div class="platform-top"><span class="platform-icon">{icon("phone")}</span><span class="badge" hidden>{escape(t["recommended"])}</span></div><h2>{escape(t["ios_card_title"])}</h2><p>{escape(t["ios_card_text"])}</p><a class="button" href="{escape(ios_href, quote=True)}">{escape(ios_label)}{icon("arrow")}</a></section>'
+        f'<section class="card platform" data-platform="android"><div class="platform-top"><span class="platform-icon">{icon("android")}</span><span class="badge" hidden>{escape(t["recommended"])}</span></div><h2>{escape(t["android_card_title"])}</h2><p>{escape(t["android_card_text"])}</p><a class="button" href="{android_href}">{escape(t["android_card_button"])}{icon("arrow")}</a></section>'
     )
     start = (
-        f'<section class="panel"><h2>{escape(t["start_title"])}</h2><p>{escape(t["start_text"])}</p>'
-        f'<p>{escape(t["help_text"])} <a href="{legal_link(locale, "support")}">{escape(t["help_link"])}</a></p></section>'
+        f'<section class="start-panel" aria-labelledby="start-title"><span class="start-icon">{icon("check")}</span>'
+        f'<div class="start-copy"><h2 id="start-title">{escape(t["start_title"])}</h2><p>{escape(t["start_text"])}</p></div>'
+        f'<a class="support-link" href="{legal_link(locale, "support")}"><span class="sr-only">{escape(t["help_text"])} </span>{escape(t["help_link"])}{icon("arrow")}</a></section>'
     )
     script = (
         "<script>(function(){var ua=navigator.userAgent||'';"
@@ -228,20 +248,20 @@ def render_home(locale):
         "var badge=card.querySelector('.badge');if(badge)badge.hidden=false;"
         "card.parentNode.insertBefore(card,card.parentNode.firstChild);})();</script>"
     )
-    body = f'<div class="cards">{cards}</div><div class="stack">{start}</div>{script}'
+    body = f'<div class="cards">{cards}</div>{start}{script}'
     return shell(locale, "home", t["home_title"], t["home_lede"], body)
 
 
 def render_ios(locale):
     t = TEXT[locale]
     if APP_STORE_URL:
-        action = f'<p class="actions"><a class="button big" rel="noopener" href="{APP_STORE_URL}">{escape(t["ios_button"])}</a></p>'
+        action = f'<p class="actions"><a class="button big" rel="noopener" href="{escape(APP_STORE_URL, quote=True)}">{escape(t["ios_button"])}</a></p>'
         lede, steps = t["ios_lede"], t["ios_steps"]
     else:
         action = ""
         lede = t["ios_search_lede"]
         steps = [step.format(name=APP_STORE_SEARCH_NAME) for step in t["ios_search_steps"]]
-    back = f'<p><a href="{link_to(locale, "ios", "home")}">← {escape(t["nav_download"])}</a></p>'
+    back = f'<p><a class="back-link" href="{link_to(locale, "ios", "home")}">← {escape(t["nav_download"])}</a></p>'
     body = f'{action}<div class="stack">{steps_panel(t["ios_steps_title"], steps)}{notes_panel(t["ios_notes_title"], t["ios_notes"])}</div>{back}'
     return shell(locale, "ios", t["ios_title"], lede, body)
 
@@ -249,7 +269,7 @@ def render_ios(locale):
 def render_android(locale):
     t = TEXT[locale]
     action = f'<p class="actions"><a class="button big" rel="noopener" href="{ANDROID_APK_URL}">{escape(t["android_button"])}</a></p>'
-    back = f'<p><a href="{link_to(locale, "android", "home")}">← {escape(t["nav_download"])}</a></p>'
+    back = f'<p><a class="back-link" href="{link_to(locale, "android", "home")}">← {escape(t["nav_download"])}</a></p>'
     body = f'{action}<div class="stack">{steps_panel(t["android_steps_title"], t["android_steps"])}{notes_panel(t["android_notes_title"], t["android_notes"])}</div>{back}'
     return shell(locale, "android", t["android_title"], t["android_lede"], body)
 

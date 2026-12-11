@@ -64,8 +64,8 @@ git push -u origin feat/short-description
 
 ### 下载页、固定二维码与 Android release
 
-打印的二维码只指向 GitHub Pages 下载页 `https://ytwl1013.github.io/uniclife-keycabinet-app/`，
-页面再分别引导 iPhone 用户到 App Store（上架前先提示搜索 UnicLife）、Android 用户下载 APK。页面源码在 `site/`，合并到 `main` 后由 `pages.yml` 发布。二维码、下载页
+打印的二维码只指向 GitHub Pages 下载页 `https://uflow1013.github.io/uniclife-keycabinet-app/`，
+页面的 iPhone 按钮直接打开固定 App Store 链接 `https://apps.apple.com/app/id6809292074`，Android 按钮进入 APK 下载说明。App Store 链接不绑定国家或版本；可下载地区以商店上架设置为准。页面源码在 `site/`，合并到 `main` 后由 `pages.yml` 发布。二维码、下载页
 和 Android APK 发布、无需重新扫码的 EAS Update 流程见
 [`docs/download-qr/README.md`](docs/download-qr/README.md)。Android APK 仍发布在本仓库
 GitHub Release，下载页使用 `latest` 和固定资产名；打印前必须确认本仓库对最终用户公开可读。
