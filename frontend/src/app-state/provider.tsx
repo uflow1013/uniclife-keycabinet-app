@@ -10,12 +10,26 @@ import {
 } from 'react';
 
 import { backendApi } from '@/api/backend';
-import { ApiError, isApiError } from '@/api/client';
+import { ApiError, isApiError, isNetworkApiError } from '@/api/client';
+import {
+  loadLocalProfileAvatar,
+  removeLocalProfileAvatar,
+  saveLocalProfileAvatar,
+} from '@/api/profile-avatar-storage';
+import {
+  clearRegisteredPushToken,
+  loadRegisteredPushToken,
+} from '@/api/push-token-storage';
 import {
   clearSessionToken,
   loadSessionToken,
   saveSessionToken,
 } from '@/api/session-token';
+import {
+  clearSessionUser,
+  loadSessionUser,
+  saveSessionUser,
+} from '@/api/session-user-storage';
 
 import { uniqueById } from './collections';
 import { AppSelectors, createAppSelectors } from './selectors';
@@ -55,11 +69,19 @@ const emptyState = (): AppState => ({
 });
 
 const AppContext = createContext<AppContextValue | null>(null);
-const SESSION_RESTORE_RETRY_MS = 5_000;
+const SESSION_RESTORE_TIMEOUT_MS = 4_000;
 
 function isSessionError(error: unknown): boolean {
   return isApiError(error) &&
     (error.status === 401 || error.code === 'SESSION_REQUIRED' || error.code === 'SESSION_EXPIRED');
+}
+
+async function withLocalProfileAvatar(
+  user: CurrentUserAccount,
+): Promise<CurrentUserAccount> {
+  const { avatarUri: _remoteAvatarUri, ...userWithoutAvatar } = user;
+  const avatarUri = await loadLocalProfileAvatar(user.id);
+  return avatarUri ? { ...userWithoutAvatar, avatarUri } : userWithoutAvatar;
 }
 
 export function AppProvider({ children }: PropsWithChildren) {
@@ -73,6 +95,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const pendingRefreshCountRef = useRef(0);
   const refreshQueueRef = useRef<Promise<void>>(Promise.resolve());
   const resetPreviewCodes = useRef(new Map<string, string>());
+  const locallyReadSupportAtRef = useRef(new Map<string, string>());
 
   const updateState = useCallback((update: (current: AppState) => AppState) => {
     setState((current) => {
@@ -86,7 +109,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     tokenRef.current = null;
     lastSuccessfulRefreshAtRef.current = 0;
     offlineOverrideRef.current = false;
+    locallyReadSupportAtRef.current.clear();
     await clearSessionToken();
+    await clearSessionUser();
+    await clearRegisteredPushToken();
     updateState((current) => ({
       ...emptyState(),
       hydrated: true,
@@ -97,47 +123,138 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [updateState]);
 
   const loadWorkspace = useCallback(async (token: string, currentUser: CurrentUserAccount) => {
-    const summaries = await backendApi.listCabinets(token);
-    const [details, loansResult, eventsResult, feedbackResult] = await Promise.all([
-      Promise.all(summaries.map(({ cabinet }) => backendApi.getCabinet(token, cabinet.id))),
-      backendApi.listLoans(token),
-      backendApi.listEvents(token),
-      backendApi.listFeedbackHistory(token),
-    ]);
+    await saveSessionUser(currentUser).catch(() => undefined);
+    let summaries;
+    try {
+      summaries = await backendApi.listCabinets(token);
+    } catch (error) {
+      if (isSessionError(error)) throw error;
 
-    const memberships = details.flatMap((detail) =>
-      detail.members.map(({ membership }) => membership),
+      const refreshedAt = Date.now();
+      updateState((current) => ({
+        ...current,
+        hydrated: true,
+        currentUserId: currentUser.id,
+        currentUser,
+        sessionStatus: 'authenticated',
+        online: false,
+        now: new Date(refreshedAt).toISOString(),
+        users: uniqueById([currentUser, ...current.users]),
+        version: current.version + 1,
+      }));
+      return;
+    }
+
+    const detailRequests = summaries.map(({ cabinet }) =>
+      backendApi.getCabinet(token, cabinet.id),
     );
-    const memberUsers = details.flatMap((detail) => detail.members.map(({ user }) => user));
-    const retainedQrs = stateRef.current.qrs;
+    const [detailResults, loansResult, eventsResult, feedbackResult] = await Promise.all([
+      Promise.allSettled(detailRequests),
+      backendApi.listLoans(token).then(
+        (value) => ({ status: 'fulfilled', value }) as const,
+        (reason: unknown) => ({ status: 'rejected', reason }) as const,
+      ),
+      backendApi.listEvents(token).then(
+        (value) => ({ status: 'fulfilled', value }) as const,
+        (reason: unknown) => ({ status: 'rejected', reason }) as const,
+      ),
+      backendApi.listFeedbackHistory(token).then(
+        (value) => ({ status: 'fulfilled', value }) as const,
+        (reason: unknown) => ({ status: 'rejected', reason }) as const,
+      ),
+    ]);
+    const failures = [
+      ...detailResults.flatMap((result) => result.status === 'rejected' ? [result.reason] : []),
+      ...(loansResult.status === 'rejected' ? [loansResult.reason] : []),
+      ...(eventsResult.status === 'rejected' ? [eventsResult.reason] : []),
+      ...(feedbackResult.status === 'rejected' ? [feedbackResult.reason] : []),
+    ];
+    const sessionFailure = failures.find(isSessionError);
+    if (sessionFailure) throw sessionFailure;
+
+    const details = detailResults.flatMap((result) =>
+      result.status === 'fulfilled' ? [result.value] : [],
+    );
+    const failedDetailCabinetIds = new Set(
+      detailResults.flatMap((result, index) =>
+        result.status === 'rejected' ? [summaries[index]!.cabinet.id] : [],
+      ),
+    );
+    const previous = stateRef.current;
+    const retainedMemberships = previous.memberships.filter((membership) =>
+      failedDetailCabinetIds.has(membership.cabinetId),
+    );
+    const retainedMemberUsers = retainedMemberships.flatMap((membership) => {
+      const user = previous.users.find((candidate) => candidate.id === membership.userId);
+      return user ? [user] : [];
+    });
+    const memberships = [
+      ...details.flatMap((detail) => detail.members.map(({ membership }) => membership)),
+      ...retainedMemberships,
+    ];
+    const memberUsers = [
+      ...details.flatMap((detail) => detail.members.map(({ user }) => user)),
+      ...retainedMemberUsers,
+    ];
+    const currentCabinetIds = new Set(summaries.map(({ cabinet }) => cabinet.id));
+    const retainedQrs = previous.qrs;
 
     const refreshedAt = Date.now();
-    lastSuccessfulRefreshAtRef.current = refreshedAt;
+    if (failures.length === 0) lastSuccessfulRefreshAtRef.current = refreshedAt;
     updateState((current) => ({
       hydrated: true,
       currentUserId: currentUser.id,
       currentUser,
       sessionStatus: 'authenticated',
-      online: true,
+      online: failures.length === 0,
       now: new Date(refreshedAt).toISOString(),
       version: current.version + 1,
-      users: uniqueById([currentUser, ...memberUsers, ...eventsResult.actors]),
+      users: uniqueById([
+        currentUser,
+        ...memberUsers,
+        ...(eventsResult.status === 'fulfilled' ? eventsResult.value.actors : []),
+      ]),
       skus: uniqueById(summaries.map(({ sku }) => sku)),
       qrs: retainedQrs,
       cabinets: summaries.map(({ cabinet }) => cabinet),
       memberships: uniqueById(memberships),
-      slots: uniqueById(details.flatMap((detail) => detail.slots)),
-      keys: uniqueById(details.flatMap((detail) => detail.keys)),
-      loans: loansResult.items,
-      events: eventsResult.items,
-      feedbackThreads: feedbackResult.items,
+      slots: uniqueById([
+        ...details.flatMap((detail) => detail.slots),
+        ...previous.slots.filter((slot) => failedDetailCabinetIds.has(slot.cabinetId)),
+      ]),
+      keys: uniqueById([
+        ...details.flatMap((detail) => detail.keys),
+        ...previous.keys.filter((key) => failedDetailCabinetIds.has(key.cabinetId)),
+      ]),
+      loans: loansResult.status === 'fulfilled'
+        ? loansResult.value.items
+        : previous.loans.filter((loan) => currentCabinetIds.has(loan.cabinetId)),
+      events: eventsResult.status === 'fulfilled'
+        ? eventsResult.value.items
+        : previous.events.filter((event) => currentCabinetIds.has(event.cabinetId)),
+      feedbackThreads: (feedbackResult.status === 'fulfilled'
+        ? feedbackResult.value.items
+        : previous.feedbackThreads).map((thread) => {
+        const locallyReadAt = locallyReadSupportAtRef.current.get(thread.id);
+        if (
+          locallyReadAt &&
+          thread.latestSupportMessageAt &&
+          Date.parse(thread.latestSupportMessageAt) <= Date.parse(locallyReadAt)
+        ) {
+          return { ...thread, unreadMessageCount: 0 };
+        }
+        if (locallyReadAt && thread.latestSupportMessageAt) {
+          locallyReadSupportAtRef.current.delete(thread.id);
+        }
+        return thread;
+      }),
     }));
   }, [updateState]);
 
   const handleAuthorizedError = useCallback(async (error: unknown) => {
     if (isSessionError(error)) {
       await clearAuthentication(true);
-    } else if (isApiError(error) && error.code === 'OFFLINE') {
+    } else if (isNetworkApiError(error)) {
       updateState((current) => ({ ...current, online: false, now: new Date().toISOString() }));
     }
     throw error;
@@ -157,7 +274,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     const token = requireToken();
     try {
       const { user } = await backendApi.session(token);
-      await loadWorkspace(token, user);
+      await loadWorkspace(token, await withLocalProfileAvatar(user));
     } catch (error) {
       await handleAuthorizedError(error);
     }
@@ -209,29 +326,35 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (hydratePromiseRef.current) return hydratePromiseRef.current;
 
     const operation = (async () => {
+      let cachedUser: CurrentUserAccount | null = null;
       try {
-        const token = await loadSessionToken();
+        const [token, storedUser] = await Promise.all([
+          loadSessionToken(),
+          loadSessionUser().catch(() => null),
+        ]);
+        cachedUser = storedUser;
         if (!token) {
-          updateState((current) => ({ ...current, hydrated: true, sessionStatus: 'anonymous' }));
+          await clearSessionUser().catch(() => undefined);
+          updateState((current) => ({ ...current, hydrated: true, online: true, sessionStatus: 'anonymous' }));
           return;
         }
         tokenRef.current = token;
-        const { user } = await backendApi.session(token);
-        await loadWorkspace(token, user);
+        const { user } = await backendApi.session(token, SESSION_RESTORE_TIMEOUT_MS);
+        await loadWorkspace(token, await withLocalProfileAvatar(user));
       } catch (error) {
         if (isSessionError(error)) {
           await clearAuthentication(false);
           return;
         }
 
-        const hasStoredSession = tokenRef.current !== null;
         updateState((current) => ({
           ...current,
-          // A temporary backend outage must not expose the sign-in routes while
-          // a persisted native session is still waiting to be restored.
-          hydrated: !hasStoredSession,
+          hydrated: true,
+          currentUserId: cachedUser?.id ?? current.currentUserId,
+          currentUser: cachedUser ?? current.currentUser,
           online: false,
-          sessionStatus: 'anonymous',
+          sessionStatus: 'authenticated',
+          users: cachedUser ? uniqueById([cachedUser, ...current.users]) : current.users,
         }));
       }
     })();
@@ -248,15 +371,6 @@ export function AppProvider({ children }: PropsWithChildren) {
     void hydrate();
   }, [hydrate]);
 
-  useEffect(() => {
-    if (state.hydrated || state.online || !tokenRef.current) return;
-
-    const retryInterval = setInterval(() => {
-      void hydrate();
-    }, SESSION_RESTORE_RETRY_MS);
-    return () => clearInterval(retryInterval);
-  }, [hydrate, state.hydrated, state.online]);
-
   const actions = useMemo<AppActions>(() => ({
     hydrate,
     refresh,
@@ -265,20 +379,30 @@ export function AppProvider({ children }: PropsWithChildren) {
       const result = await backendApi.signIn(input);
       await saveSessionToken(result.session.token);
       tokenRef.current = result.session.token;
-      await loadWorkspace(result.session.token, result.user);
-      return result.user;
+      const user = await withLocalProfileAvatar(result.user);
+      await saveSessionUser(user).catch(() => undefined);
+      await loadWorkspace(result.session.token, user);
+      return user;
     },
     async register(input) {
       const result = await backendApi.register(input);
       await saveSessionToken(result.session.token);
       tokenRef.current = result.session.token;
-      await loadWorkspace(result.session.token, result.user);
-      return result.user;
+      const user = await withLocalProfileAvatar(result.user);
+      await saveSessionUser(user).catch(() => undefined);
+      await loadWorkspace(result.session.token, user);
+      return user;
     },
     async signOut() {
       const token = tokenRef.current;
       try {
-        if (token && stateRef.current.online) await backendApi.signOut(token);
+        if (token && stateRef.current.online) {
+          const pushToken = await loadRegisteredPushToken().catch(() => null);
+          if (pushToken) {
+            await backendApi.unregisterPushToken(token, pushToken).catch(() => undefined);
+          }
+          await backendApi.signOut(token);
+        }
       } finally {
         await clearAuthentication(false);
       }
@@ -286,9 +410,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     async markHomeGuidePrompted() {
       const token = requireToken();
       try {
-        const user = await backendApi.markHomeGuidePrompted(token, {
+        const remoteUser = await backendApi.markHomeGuidePrompted(token, {
           requestId: 'home-guide-prompted',
         });
+        const user = await withLocalProfileAvatar(remoteUser);
+        await saveSessionUser(user).catch(() => undefined);
         updateState((current) => ({
           ...current,
           currentUser: user,
@@ -321,7 +447,22 @@ export function AppProvider({ children }: PropsWithChildren) {
     async updateProfile(input) {
       const token = requireToken();
       try {
-        const user = await backendApi.updateProfile(token, input);
+        const { avatarUri, ...profileInput } = input;
+        const remoteUser = await backendApi.updateProfile(token, {
+          ...profileInput,
+          // Clear device-local paths left by older app versions.
+          avatarUri: null,
+        });
+        const localAvatarUri = avatarUri === undefined
+          ? await loadLocalProfileAvatar(remoteUser.id)
+          : avatarUri === null
+            ? await removeLocalProfileAvatar(remoteUser.id).then(() => undefined)
+            : await saveLocalProfileAvatar(remoteUser.id, avatarUri);
+        const { avatarUri: _remoteAvatarUri, ...userWithoutAvatar } = remoteUser;
+        const user = localAvatarUri
+          ? { ...userWithoutAvatar, avatarUri: localAvatarUri }
+          : userWithoutAvatar;
+        await saveSessionUser(user).catch(() => undefined);
         updateState((current) => ({
           ...current,
           currentUser: user,
@@ -336,7 +477,9 @@ export function AppProvider({ children }: PropsWithChildren) {
     async updateEmail(input) {
       const token = requireToken();
       try {
-        const user = await backendApi.updateEmail(token, input);
+        const remoteUser = await backendApi.updateEmail(token, input);
+        const user = await withLocalProfileAvatar(remoteUser);
+        await saveSessionUser(user).catch(() => undefined);
         updateState((current) => ({
           ...current,
           currentUser: user,
@@ -360,7 +503,26 @@ export function AppProvider({ children }: PropsWithChildren) {
       const token = requireToken();
       try {
         await backendApi.deleteAccount(token, input);
+        if (stateRef.current.currentUserId) {
+          await removeLocalProfileAvatar(stateRef.current.currentUserId).catch(() => undefined);
+        }
         await clearAuthentication(false);
+      } catch (error) {
+        await handleAuthorizedError(error);
+      }
+    },
+    async registerPushToken(input) {
+      const token = requireToken();
+      try {
+        await backendApi.registerPushToken(token, input);
+      } catch (error) {
+        await handleAuthorizedError(error);
+      }
+    },
+    async unregisterPushToken(input) {
+      const token = requireToken();
+      try {
+        await backendApi.unregisterPushToken(token, input);
       } catch (error) {
         await handleAuthorizedError(error);
       }
@@ -419,16 +581,40 @@ export function AppProvider({ children }: PropsWithChildren) {
     },
     async markFeedbackThreadRead({ feedbackId }) {
       const token = requireToken();
+      const currentThread = stateRef.current.feedbackThreads.find(
+        (thread) => thread.id === feedbackId,
+      );
+      const locallyReadAt = currentThread?.latestSupportMessageAt ?? new Date().toISOString();
+      const previousUnreadCount = currentThread?.unreadMessageCount ?? 0;
+      locallyReadSupportAtRef.current.set(feedbackId, locallyReadAt);
+      updateState((current) => ({
+        ...current,
+        feedbackThreads: current.feedbackThreads.map((thread) =>
+          thread.id === feedbackId ? { ...thread, unreadMessageCount: 0 } : thread
+        ),
+        version: current.version + 1,
+      }));
       try {
         await backendApi.markFeedbackThreadRead(token, feedbackId);
+      } catch (error) {
+        if (locallyReadSupportAtRef.current.get(feedbackId) === locallyReadAt) {
+          locallyReadSupportAtRef.current.delete(feedbackId);
+        }
         updateState((current) => ({
           ...current,
           feedbackThreads: current.feedbackThreads.map((thread) =>
-            thread.id === feedbackId ? { ...thread, unreadMessageCount: 0 } : thread
+            thread.id === feedbackId
+              ? {
+                  ...thread,
+                  unreadMessageCount: Math.max(
+                    thread.unreadMessageCount,
+                    previousUnreadCount,
+                  ),
+                }
+              : thread
           ),
           version: current.version + 1,
         }));
-      } catch (error) {
         await handleAuthorizedError(error);
       }
     },

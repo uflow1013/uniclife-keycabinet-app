@@ -25,6 +25,7 @@ import { requireDatabase } from '../../db/client.js';
 import {
   consents,
   passwordResetChallenges,
+  pushTokens,
   sessions,
   users,
 } from '../../db/schema.js';
@@ -99,7 +100,9 @@ export async function registerAuthRoutes(
           locale: input.locale,
         },
       ]);
-      const session = await issueSession(transaction, userId);
+      const session = await issueSession(transaction, userId, {
+        persistent: input.persistentSession,
+      });
       await appendAudit(transaction, {
         actorId: userId,
         action: 'auth.register',
@@ -159,7 +162,9 @@ export async function registerAuthRoutes(
       if (!signedInUser) {
         throw new AppError(404, 'USER_NOT_FOUND', '账户不存在');
       }
-      const issued = await issueSession(transaction, user.id);
+      const issued = await issueSession(transaction, user.id, {
+        persistent: input.persistentSession,
+      });
       await appendAudit(transaction, {
         actorId: user.id,
         action: 'auth.sign_in',
@@ -180,6 +185,7 @@ export async function registerAuthRoutes(
         .update(sessions)
         .set({ revokedAt: new Date().toISOString() })
         .where(eq(sessions.id, currentUser.sessionId));
+      await transaction.delete(pushTokens).where(eq(pushTokens.sessionId, currentUser.sessionId));
       await appendAudit(transaction, {
         actorId: currentUser.id,
         action: 'auth.sign_out',

@@ -1,25 +1,47 @@
 {
   "expo": {
-    "name": "UnicLife Key Cabinet",
-    "slug": "uniclife-keycabinet",
+    "name": "UnicLife",
+    "slug": "keycabinet-app",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": true,
+      "url": "https://u.expo.dev/aa160265-87d7-4d13-8ea8-c13bc69b6f26",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "orientation": "portrait",
-    "icon": "./src/assets/images/icon.png",
+    "icon": "./src/assets/images/keycabinet_app_logo.png",
     "scheme": "uniclife-keycabinet",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "infoPlist": {
+        "CFBundleLocalizations": [
+          "en-US",
+          "en-GB",
+          "de-DE",
+          "fr-FR",
+          "es-ES",
+          "it-IT",
+          "pt-PT",
+          "nl-NL",
+          "pl-PL"
+        ],
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "bundleIdentifier": "com.youliusteam.keycabinetapp"
     },
     "android": {
+      "icon": "./src/assets/images/keycabinet_app_logo.png",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./src/assets/images/android-icon-foreground.png",
-        "backgroundImage": "./src/assets/images/android-icon-background.png",
-        "monochromeImage": "./src/assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#2F67F5",
+        "foregroundImage": "./src/assets/images/keycabinet_app_logo.png"
       },
-      "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.youliusteam.keycabinetapp"
     },
     "web": {
       "bundler": "metro",
@@ -29,6 +51,13 @@
     "plugins": [
       "expo-router",
       [
+        "expo-notifications",
+        {
+          "color": "#2F67F5",
+          "defaultChannel": "support"
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "Allow UnicLife to scan a product QR code. Camera frames are not stored or uploaded by this app."
@@ -37,8 +66,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow UnicLife to choose a profile photo. The selected photo is used only for your account profile.",
-          "cameraPermission": false,
+          "photosPermission": "Allow UnicLife to choose a profile photo. The selected photo is stored only on this device and is not uploaded.",
+          "cameraPermission": "Allow UnicLife to scan a product QR code. Camera frames are not stored or uploaded by this app.",
           "microphonePermission": false
         }
       ],
@@ -58,15 +87,14 @@
               "pl-PL"
             ],
             "android": [
-              "en-US",
-              "en-GB",
-              "de-DE",
-              "fr-FR",
-              "es-ES",
-              "it-IT",
-              "pt-PT",
-              "nl-NL",
-              "pl-PL"
+              "en",
+              "de",
+              "fr",
+              "es",
+              "it",
+              "pt",
+              "nl",
+              "pl"
             ]
           }
         }
@@ -84,12 +112,24 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-asset",
+      "expo-font",
+      "expo-web-browser",
+      "expo-image",
+      "expo-status-bar",
+      "./plugins/with-required-camera-permission"
     ],
     "experiments": {
-      "autolinkingModuleResolution": true,
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "aa160265-87d7-4d13-8ea8-c13bc69b6f26"
+      }
+    },
+    "owner": "youlius-team"
   }
 }

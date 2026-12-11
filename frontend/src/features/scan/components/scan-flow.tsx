@@ -1,12 +1,12 @@
-import { useIsFocused } from '@react-navigation/native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useRouter } from 'expo-router';
+import { CameraView, scanFromURLAsync } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 
 import { QrResolution, useApp } from '@/app-state';
-import { isApiError } from '@/api/client';
+import { isApiError, isNetworkApiError } from '@/api/client';
 import { AppText } from '@/components/ui/app-text';
 import { Pill } from '@/components/ui/pill';
 import { ProductImage } from '@/components/ui/product-image';
@@ -19,10 +19,25 @@ import {
   StatePanel,
 } from '@/features/cabinet-prototype/components/prototype-ui';
 import { useTranslation } from '@/i18n';
+import { useCameraAccess } from '@/features/scan/use-camera-access';
+import {
+  getScanModeMismatch,
+  ScanMode,
+  ScanModeMismatch,
+  selectDetectedQrCode,
+} from '@/features/scan/scan-mode';
 
-export type ScanMode = 'initialize' | 'join';
+export type { ScanMode } from '@/features/scan/scan-mode';
 
-type ScanErrorKind = 'invalid' | 'offline' | 'session' | 'generic';
+type ScanErrorKind =
+  | 'invalid'
+  | 'offline'
+  | 'session'
+  | 'generic'
+  | 'imagePermission'
+  | 'imageQrNotFound'
+  | 'imageReadFailed'
+  | ScanModeMismatch;
 
 function ProductDatum({
   className = '',
@@ -48,15 +63,23 @@ function ProductDatum({
 
 function ScannerPreview({
   active,
+  instruction,
   onCode,
   onMountError,
 }: {
   active: boolean;
+  instruction: string;
   onCode: (code: string) => void;
   onMountError: (message: string) => void;
 }) {
   const { t } = useTranslation();
   const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!active || ready) return undefined;
+    const timeout = setTimeout(() => onMountError('camera-ready-timeout'), 4_000);
+    return () => clearTimeout(timeout);
+  }, [active, onMountError, ready]);
 
   return (
     <View className="aspect-[4/5] w-full overflow-hidden rounded-card border border-line bg-foreground shadow-card">
@@ -79,7 +102,7 @@ function ScannerPreview({
         <View className="aspect-square w-3/4 rounded-card border-2 border-on-brand" />
         <View className="absolute inset-x-screen bottom-screen items-center gap-1 rounded-control bg-foreground/70 px-controlX py-controlY">
           <AppText className="text-center" variant="label" tone="onBrand">
-            {t('scan.alignCode')}
+            {instruction}
           </AppText>
           <AppText className="text-center" variant="caption" tone="onBrand">
             {ready ? t('scan.scanning') : t('common.loading')}
@@ -119,6 +142,7 @@ function ProductConfirmation({
           <ProductImage
             accessibilityLabel={resolution.sku.name}
             assetKey={resolution.sku.imageAsset}
+            imagePath={resolution.sku.imagePath}
             variant="scan"
           />
         </View>
@@ -206,30 +230,41 @@ function ProductConfirmation({
   );
 }
 
-export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean }) {
+export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: boolean }) {
   const router = useRouter();
   const isFocused = useIsFocused();
-  const [permission, requestPermission] = useCameraPermissions();
+  const { active: cameraActive, generation: cameraGeneration, permission, requestPermission } = useCameraAccess();
   const { actions, currentUser, state } = useApp();
   const { t } = useTranslation();
-  const [cameraAvailable, setCameraAvailable] = useState<boolean | null>(null);
-  const [cameraMountError, setCameraMountError] = useState<string | null>(null);
+  const sessionUnavailable =
+    state.sessionStatus !== 'authenticated' || currentUser === null;
+  const [cameraAvailable, setCameraAvailable] = useState<boolean | null>(() =>
+    Platform.OS === 'web' ? null : true,
+  );
+  const [cameraError, setCameraError] = useState<{ generation: number; message: string } | null>(null);
+  const cameraMountError = cameraError?.generation === cameraGeneration ? cameraError.message : null;
+  const setCameraMountError = useCallback((message: string | null) => {
+    setCameraError(message ? { generation: cameraGeneration, message } : null);
+  }, [cameraGeneration]);
   const [resolution, setResolution] = useState<QrResolution | null>(null);
   const [errorKind, setErrorKind] = useState<ScanErrorKind | null>(null);
   const [resolving, setResolving] = useState(false);
   const [binding, setBinding] = useState(false);
+  const [readingImage, setReadingImage] = useState(false);
   const [cabinetName, setCabinetName] = useState('');
   const [scannedCode, setScannedCode] = useState('');
   const scanLockRef = useRef(false);
   const systemScannerSubscriptionRef = useRef<ReturnType<typeof CameraView.onModernBarcodeScanned> | undefined>(undefined);
+  const systemScannerLaunchingRef = useRef(false);
+  const systemScannerPresentedRef = useRef(false);
+  const autoSystemScannerGenerationRef = useRef<number | null>(null);
   const requestSequenceRef = useRef(0);
   const actionRequestIdRef = useRef('');
+  const prefersSystemScanner =
+    Platform.OS === 'ios' && CameraView.isModernBarcodeScannerAvailable;
 
   useEffect(() => {
-    if (Platform.OS !== 'web') {
-      setCameraAvailable(true);
-      return undefined;
-    }
+    if (Platform.OS !== 'web') return undefined;
 
     let active = true;
     void CameraView.isAvailableAsync()
@@ -249,24 +284,19 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
     };
   }, []);
 
-  useEffect(() => () => systemScannerSubscriptionRef.current?.remove(), []);
+  useEffect(() => () => {
+    systemScannerSubscriptionRef.current?.remove();
+    systemScannerSubscriptionRef.current = undefined;
+    if (Platform.OS === 'ios' && systemScannerPresentedRef.current) {
+      systemScannerPresentedRef.current = false;
+      void CameraView.dismissScanner().catch(() => undefined);
+    }
+  }, []);
 
   const demoCode = useMemo(() => {
     return state.qrs.find((qr) => qr.status === 'active')?.code;
   }, [state.qrs]);
   const alreadyBound = resolution?.kind === 'join' && resolution.alreadyMember;
-
-  useEffect(() => {
-    if (!resolution) {
-      setCabinetName('');
-      return;
-    }
-    setCabinetName(
-      resolution.kind === 'initialize'
-        ? `Uniclife ${resolution.sku.capacity} Position Key Cabinet`
-        : '',
-    );
-  }, [resolution]);
 
   const openCabinet = useCallback(
     (cabinetId: string) => {
@@ -280,15 +310,42 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
 
   const resetScanner = useCallback(() => {
     scanLockRef.current = false;
+    autoSystemScannerGenerationRef.current = null;
     setResolution(null);
     setCameraMountError(null);
     setErrorKind(null);
     setResolving(false);
     setBinding(false);
+    setReadingImage(false);
     setCabinetName('');
     setScannedCode('');
     actionRequestIdRef.current = '';
-  }, []);
+  }, [setCameraMountError]);
+
+  const recoverScanner = useCallback(() => {
+    // A timed-out write may already have succeeded on the server. Keep its
+    // confirmation and request ID so retrying remains idempotent.
+    if (resolution) setErrorKind(null);
+    else resetScanner();
+  }, [resetScanner, resolution]);
+
+  const wasOnline = useRef(state.online);
+  useEffect(() => {
+    const recovered = !wasOnline.current && state.online;
+    if (recovered && errorKind === 'offline' && !binding && !resolving) {
+      recoverScanner();
+    }
+    if (!binding && !resolving) wasOnline.current = state.online;
+  }, [binding, errorKind, recoverScanner, resolving, state.online]);
+
+  const retryNetwork = async () => {
+    try {
+      await actions.refreshIfStale();
+      recoverScanner();
+    } catch {
+      setErrorKind('offline');
+    }
+  };
 
   useEffect(() => {
     if (errorKind !== 'invalid') return undefined;
@@ -300,7 +357,7 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
     if (!isApiError(error)) {
       return 'generic';
     }
-    if (error.code === 'OFFLINE') {
+    if (isNetworkApiError(error)) {
       return 'offline';
     }
     if (error.code === 'SESSION_EXPIRED' || error.code === 'SESSION_REQUIRED') {
@@ -325,6 +382,13 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
       }
       scanLockRef.current = true;
       setErrorKind(null);
+
+      const modeMismatch = getScanModeMismatch(mode, code);
+      if (modeMismatch) {
+        setErrorKind(modeMismatch);
+        return;
+      }
+
       setResolving(true);
 
       try {
@@ -333,17 +397,22 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
         actionRequestIdRef.current = `scan-${Date.now()}-${requestSequenceRef.current}`;
         setScannedCode(code);
         setResolution(nextResolution);
+        setCabinetName(
+          nextResolution.kind === 'initialize'
+            ? `Uniclife ${nextResolution.sku.capacity} Position Key Cabinet`
+            : '',
+        );
       } catch (error) {
         setErrorKind(classifyError(error));
       } finally {
         setResolving(false);
       }
     },
-    [actions, binding, classifyError, resolving],
+    [actions, binding, classifyError, mode, resolving],
   );
 
   const launchSystemScanner = useCallback(async () => {
-    if (Platform.OS === 'web' || resolving || binding) return;
+    if (Platform.OS === 'web' || resolving || binding || systemScannerLaunchingRef.current) return;
     if (!CameraView.isModernBarcodeScannerAvailable) {
       setCameraMountError('system-scanner-unavailable');
       return;
@@ -353,20 +422,111 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
     setCameraMountError(null);
 
     systemScannerSubscriptionRef.current?.remove();
+    systemScannerLaunchingRef.current = true;
     try {
       systemScannerSubscriptionRef.current = CameraView.onModernBarcodeScanned(({ data }) => {
         systemScannerSubscriptionRef.current?.remove();
         systemScannerSubscriptionRef.current = undefined;
-        void CameraView.dismissScanner();
+        systemScannerPresentedRef.current = false;
+        void CameraView.dismissScanner().catch(() => undefined);
         void resolveCode(data);
       });
       await CameraView.launchScanner({ barcodeTypes: ['qr'] });
+      systemScannerPresentedRef.current = Platform.OS === 'ios';
     } catch {
       systemScannerSubscriptionRef.current?.remove();
       systemScannerSubscriptionRef.current = undefined;
       setCameraMountError('system-scanner');
+    } finally {
+      systemScannerLaunchingRef.current = false;
     }
-  }, [binding, resolveCode, resolving]);
+  }, [binding, resolveCode, resolving, setCameraMountError]);
+
+  useEffect(() => {
+    if (
+      !prefersSystemScanner ||
+      !isFocused ||
+      !cameraActive ||
+      !permission?.granted ||
+      !state.hydrated ||
+      !state.online ||
+      sessionUnavailable ||
+      resolution ||
+      resolving ||
+      binding ||
+      errorKind ||
+      cameraMountError ||
+      autoSystemScannerGenerationRef.current === cameraGeneration
+    ) {
+      return undefined;
+    }
+
+    autoSystemScannerGenerationRef.current = cameraGeneration;
+    void launchSystemScanner();
+    return undefined;
+  }, [
+    binding,
+    cameraActive,
+    cameraGeneration,
+    cameraMountError,
+    errorKind,
+    isFocused,
+    launchSystemScanner,
+    permission?.granted,
+    prefersSystemScanner,
+    resolution,
+    resolving,
+    sessionUnavailable,
+    state.hydrated,
+    state.online,
+  ]);
+
+  const selectQrImage = useCallback(async () => {
+    if (resolving || binding || readingImage) return;
+
+    scanLockRef.current = true;
+    setErrorKind(null);
+    setCameraMountError(null);
+    setReadingImage(true);
+
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setErrorKind('imagePermission');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        allowsEditing: false,
+        mediaTypes: ['images'],
+        quality: 1,
+      });
+      const imageUri = result.canceled ? undefined : result.assets[0]?.uri;
+
+      if (result.canceled) {
+        scanLockRef.current = false;
+        return;
+      }
+      if (!imageUri) {
+        setErrorKind('imageReadFailed');
+        return;
+      }
+
+      const detectedCodes = await scanFromURLAsync(imageUri, ['qr']);
+      const code = selectDetectedQrCode(detectedCodes.map((result) => result.data));
+      if (!code) {
+        setErrorKind('imageQrNotFound');
+        return;
+      }
+
+      scanLockRef.current = false;
+      await resolveCode(code);
+    } catch {
+      setErrorKind('imageReadFailed');
+    } finally {
+      setReadingImage(false);
+    }
+  }, [binding, readingImage, resolveCode, resolving, setCameraMountError]);
 
   const confirmQrAction = useCallback(async () => {
     if (
@@ -401,14 +561,12 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
     }
   }, [actions, binding, cabinetName, classifyError, resolution, router, scannedCode]);
 
-  const sessionUnavailable =
-    state.sessionStatus !== 'authenticated' || currentUser === null;
-
   useEffect(() => {
     if (!sample || !demoCode || !state.hydrated || !state.online || sessionUnavailable || resolution || resolving || binding) {
       return;
     }
-    void resolveCode(demoCode);
+    const timer = setTimeout(() => void resolveCode(demoCode), 0);
+    return () => clearTimeout(timer);
   }, [binding, demoCode, resolution, resolveCode, resolving, sample, sessionUnavailable, state.hydrated, state.online]);
 
   let mainContent;
@@ -423,6 +581,7 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
   } else if (!state.online || errorKind === 'offline') {
     mainContent = (
       <StatePanel
+        action={<ActionButton label={t('common.retry')} onPress={() => void retryNetwork()} />}
         description={t('scan.offlineDescription')}
         icon="error"
         title={t('scan.offlineTitle')}
@@ -437,21 +596,57 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
       />
     );
   } else if (errorKind) {
+    let title = t('scan.title');
+    let description = t('scan.actionFailed');
+
+    if (errorKind === 'productQrInJoinMode') {
+      title = t('scan.productQrInJoinTitle');
+      description = t('scan.productQrInJoinDescription');
+    } else if (errorKind === 'joinQrInInitializeMode') {
+      title = t('scan.joinQrInInitializeTitle');
+      description = t('scan.joinQrInInitializeDescription');
+    } else if (errorKind === 'imagePermission') {
+      title = t('scan.imagePermissionTitle');
+      description = t('scan.imagePermissionDescription');
+    } else if (errorKind === 'imageQrNotFound') {
+      title = t('scan.imageQrNotFoundTitle');
+      description = t('scan.imageQrNotFoundDescription');
+    } else if (errorKind === 'imageReadFailed') {
+      title = t('scan.imageReadFailedTitle');
+      description = t('scan.imageReadFailedDescription');
+    } else if (errorKind === 'invalid') {
+      title = t('scan.invalidTitle');
+      description = t('scan.invalidDescription');
+    }
+
     mainContent = (
       <StatePanel
         action={
-          <ActionButton
-            icon="scan"
-            label={t('common.retry')}
-            onPress={resetScanner}
-            tone="neutral"
-          />
+          errorKind === 'imagePermission' ? (
+            <View className="w-full gap-3 pt-2">
+              <ActionButton
+                icon="settings"
+                label={t('scan.openSettings')}
+                onPress={() => void Linking.openSettings()}
+              />
+              <ActionButton
+                label={t('common.retry')}
+                onPress={resetScanner}
+                tone="neutral"
+              />
+            </View>
+          ) : (
+            <ActionButton
+              icon={errorKind === 'imageQrNotFound' ? 'photo' : 'scan'}
+              label={t('common.retry')}
+              onPress={resetScanner}
+              tone="neutral"
+            />
+          )
         }
-        description={
-          errorKind === 'invalid' ? t('scan.invalidDescription') : t('scan.actionFailed')
-        }
+        description={description}
         icon="error"
-        title={errorKind === 'invalid' ? t('scan.invalidTitle') : t('scan.title')}
+        title={title}
       />
     );
   } else if (resolution) {
@@ -510,7 +705,7 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
             <ActionButton
               icon="scan"
               label={t('scan.requestPermission')}
-              onPress={() => void requestPermission()}
+              onPress={() => void requestPermission().catch(() => setCameraMountError('permission-request'))}
             />
           ) : (
             <ActionButton
@@ -527,14 +722,37 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
         title={t('scan.permissionTitle')}
       />
     );
-  } else if (!isFocused) {
+  } else if (!isFocused || !cameraActive) {
     mainContent = null;
+  } else if (prefersSystemScanner) {
+    mainContent = (
+      <StatePanel
+        action={
+          <ActionButton
+            icon="scan"
+            label={t('scan.systemScanner')}
+            onPress={() => void launchSystemScanner()}
+          />
+        }
+        description={t('scan.systemScannerDescription')}
+        icon="scan"
+        title={t('scan.systemScannerTitle')}
+      />
+    );
   } else {
     mainContent = (
       <ScannerPreview
-        active={isFocused && !scanLockRef.current}
+        key={cameraGeneration}
+        active={isFocused && !resolving && !binding}
+        instruction={
+          mode === 'initialize'
+            ? t('scan.initializeAlignCode')
+            : mode === 'join'
+              ? t('scan.joinAlignCode')
+              : t('scan.alignCode')
+        }
         onCode={(code) => void resolveCode(code)}
-        onMountError={(message) => setCameraMountError(message)}
+        onMountError={setCameraMountError}
       />
     );
   }
@@ -554,6 +772,21 @@ export function ScanFlow({ sample = false }: { mode: ScanMode; sample?: boolean 
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         {mainContent}
+        {state.hydrated &&
+        state.online &&
+        !sessionUnavailable &&
+        !resolution &&
+        !resolving &&
+        !binding &&
+        !errorKind ? (
+          <ActionButton
+            disabled={readingImage}
+            icon="photo"
+            label={readingImage ? t('scan.readingImage') : t('scan.chooseQrImage')}
+            onPress={() => void selectQrImage()}
+            tone="neutral"
+          />
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

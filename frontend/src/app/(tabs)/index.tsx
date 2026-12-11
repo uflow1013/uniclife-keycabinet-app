@@ -1,11 +1,11 @@
 import { Href, router, useLocalSearchParams } from 'expo-router';
 import { Dialog } from 'heroui-native/dialog';
-import { createRef, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, Pressable, ScrollView, View } from 'react-native';
 
 import { Cabinet, ProductSku, useApp } from '@/app-state';
 import { AppIcon } from '@/components/ui/app-icon';
-import { AppRefreshControl } from '@/components/ui/app-refresh-control';
+import { useAppRefreshControl } from '@/components/ui/app-refresh-control';
 import { AppText } from '@/components/ui/app-text';
 import { ProductImage } from '@/components/ui/product-image';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
@@ -13,6 +13,7 @@ import { UserAvatar } from '@/features/account/components/account-ui';
 import { useAppRefresh } from '@/features/app-refresh/use-app-refresh';
 import { shouldAutomaticallyPromptHomeGuide } from '@/features/home/home-guide';
 import { HomeSpotlightGuide, SpotlightRect } from '@/features/home/components/home-spotlight-guide';
+import { selectCabinetManuals } from '@/features/manuals/select-cabinet-manuals';
 import { useNotifications } from '@/features/notifications/notifications-provider';
 import { useTranslation } from '@/i18n';
 
@@ -24,14 +25,19 @@ export default function HomeRoute() {
   const { actions, currentUser, selectors, state } = useApp();
   const { unreadCount } = useNotifications();
   const { onRefresh, refreshing } = useAppRefresh();
+  const refreshControl = useAppRefreshControl({ onRefresh, refreshing });
   const cabinets = selectors.cabinetsForCurrentUser();
+  const manuals = selectCabinetManuals(cabinets, selectors.skuById);
   const borrowedKeys = selectors.borrowedKeys();
   const [guideConfirmationVisible, setGuideConfirmationVisible] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [guideStep, setGuideStep] = useState(0);
   const [guideVisible, setGuideVisible] = useState(false);
   const [spotlightRect, setSpotlightRect] = useState<SpotlightRect>();
   const scrollRef = useRef<ScrollView>(null);
-  const guideTargetRefs = useRef([createRef<View>(), createRef<View>(), createRef<View>()]).current;
+  const activeLoansGuideRef = useRef<View>(null);
+  const cabinetsGuideRef = useRef<View>(null);
+  const addCabinetGuideRef = useRef<View>(null);
   const sectionY = useRef<number[]>([]);
   const guideRequest = useRef(0);
   const guideFrame = useRef<number | undefined>(undefined);
@@ -58,7 +64,11 @@ export default function HomeRoute() {
     const measureWhenReady = () => {
       guideFrame.current = requestAnimationFrame(() => {
         if (request !== guideRequest.current) return;
-        const target = guideTargetRefs[step].current;
+        const target = step === 0
+          ? activeLoansGuideRef.current
+          : step === 1
+            ? cabinetsGuideRef.current
+            : addCabinetGuideRef.current;
         if (!target) {
           if (attempts++ < 4) measureWhenReady();
           return;
@@ -75,7 +85,7 @@ export default function HomeRoute() {
       });
     };
     guideFrame.current = requestAnimationFrame(measureWhenReady);
-  }, [guideTargetRefs]);
+  }, []);
   const acknowledgeAutomaticGuidePrompt = useCallback(() => {
     if (!currentUser || currentUser.homeGuidePromptedAt !== null) return;
     void actions.markHomeGuidePrompted().catch(() => undefined);
@@ -108,7 +118,8 @@ export default function HomeRoute() {
     ) return;
     if (!currentUser) return;
     automaticGuideUserId.current = currentUser.id;
-    setGuideConfirmationVisible(true);
+    const frame = requestAnimationFrame(() => setGuideConfirmationVisible(true));
+    return () => cancelAnimationFrame(frame);
   }, [currentUser, state.hydrated]);
   useEffect(() => () => {
     guideRequest.current += 1;
@@ -128,9 +139,26 @@ export default function HomeRoute() {
       params: { cabinetId: cabinet.id, guide: 'register-key' },
     } as Href);
   };
-  const sectionLayout = (index: number) => (event: LayoutChangeEvent) => {
-    sectionY.current[index] = event.nativeEvent.layout.y;
-  };
+  const handleActiveLoansLayout = useCallback((event: LayoutChangeEvent) => {
+    sectionY.current[0] = event.nativeEvent.layout.y;
+  }, []);
+  const handleCabinetsLayout = useCallback((event: LayoutChangeEvent) => {
+    sectionY.current[1] = event.nativeEvent.layout.y;
+  }, []);
+  const handleAddCabinetLayout = useCallback((event: LayoutChangeEvent) => {
+    sectionY.current[2] = event.nativeEvent.layout.y;
+  }, []);
+  const retryConnection = useCallback(async () => {
+    if (reconnecting) return;
+    setReconnecting(true);
+    try {
+      await actions.refresh();
+    } catch {
+      // The offline indicator remains visible and can be retried again.
+    } finally {
+      setReconnecting(false);
+    }
+  }, [actions, reconnecting]);
 
   if (!state.hydrated) {
     return (
@@ -144,7 +172,7 @@ export default function HomeRoute() {
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
       <View className="bg-background">
         <View className="mx-auto w-full max-w-content px-screen py-3">
-          <View className="flex-row items-center justify-between gap-4">
+          <View className="flex-row items-center gap-3">
             <Pressable
               accessibilityLabel={t('navigation.account')}
               accessibilityRole="button"
@@ -164,7 +192,41 @@ export default function HomeRoute() {
                 </View>
               )}
             </Pressable>
-            <View className="flex-row items-center gap-2">
+            <View className="min-w-0 flex-1 items-center justify-center">
+              {!state.online ? (
+                <Pressable
+                  accessibilityLabel={`${t('common.offline')}, ${t('common.retry')}`}
+                  accessibilityRole="button"
+                  className="min-h-11 min-w-20 items-center justify-center rounded-control px-2 active:bg-surface"
+                  disabled={reconnecting}
+                  onPress={() => void retryConnection()}
+                  testID="home-offline-retry">
+                  <AppText variant="label" tone="danger">{t('common.offline')}</AppText>
+                  <AppText className="text-[10px] leading-3" tone="muted">
+                    {reconnecting ? t('common.loading') : t('common.retry')}
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
+            <View className="flex-row items-center justify-end gap-2">
+              {manuals.length ? (
+                <Pressable
+                  accessibilityLabel={t('manuals.title')}
+                  accessibilityRole="button"
+                  className="h-11 w-11 items-center justify-center rounded-pill bg-brand-soft active:opacity-70"
+                  onPress={() => router.push('/(details)/manuals' as Href)}
+                  testID="home-manuals-button">
+                  <AppIcon name="manual" size={22} tone="brand" />
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityLabel={t('home.userGuide')}
+                accessibilityRole="button"
+                className="h-11 w-11 items-center justify-center rounded-pill bg-brand-soft active:opacity-70"
+                onPress={() => setGuideConfirmationVisible(true)}
+                testID="home-guide-button">
+                <AppIcon name="guide" size={22} tone="brand" />
+              </Pressable>
               <Pressable
                 accessibilityLabel={t('notifications.title')}
                 accessibilityRole="button"
@@ -178,14 +240,6 @@ export default function HomeRoute() {
                   </View>
                 ) : null}
               </Pressable>
-              <Pressable
-                accessibilityLabel={t('home.userGuide')}
-                accessibilityRole="button"
-                className="h-11 w-11 items-center justify-center rounded-pill bg-brand-soft active:opacity-70"
-                onPress={() => setGuideConfirmationVisible(true)}
-                testID="home-guide-button">
-                <AppIcon name="guide" size={22} tone="brand" />
-              </Pressable>
             </View>
           </View>
         </View>
@@ -195,10 +249,11 @@ export default function HomeRoute() {
         alwaysBounceVertical
         className="min-w-0 flex-1"
         contentContainerClassName="mx-auto w-full max-w-content gap-6 px-screen pb-screen pt-screen"
+        contentContainerStyle={{ flexGrow: 1 }}
         ref={scrollRef}
-        refreshControl={<AppRefreshControl onRefresh={onRefresh} refreshing={refreshing} />}
+        refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}>
-        <View className="gap-3" collapsable={false} onLayout={sectionLayout(0)} ref={guideTargetRefs[0]}>
+        <View className="gap-3" collapsable={false} onLayout={handleActiveLoansLayout} ref={activeLoansGuideRef}>
           <AppText className="px-1" variant="title" tone="foreground">{t('home.activeLoansTitle')}</AppText>
           <Pressable
             accessibilityRole="button"
@@ -226,7 +281,7 @@ export default function HomeRoute() {
           </Pressable>
         </View>
 
-        <View className="gap-3" collapsable={false} onLayout={sectionLayout(1)} ref={guideTargetRefs[1]}>
+        <View className="gap-3" collapsable={false} onLayout={handleCabinetsLayout} ref={cabinetsGuideRef}>
           <AppText className="px-1" variant="title" tone="foreground">
             {t('home.cabinetsTitle')}
           </AppText>
@@ -242,9 +297,9 @@ export default function HomeRoute() {
             accessibilityRole="button"
             className="min-h-[50px] flex-row items-center justify-center gap-2 rounded-control border border-brand bg-brand-soft px-4 active:opacity-75"
             collapsable={false}
-            onLayout={sectionLayout(2)}
+            onLayout={handleAddCabinetLayout}
             onPress={() => router.push('/(details)/scan' as Href)}
-            ref={guideTargetRefs[2]}
+            ref={addCabinetGuideRef}
             testID="home-add-cabinet">
             <AppIcon name="scan" size={21} tone="brand" />
             <AppText variant="label" tone="brand">{t('home.addCabinet')}</AppText>
@@ -318,7 +373,7 @@ function CabinetCard({ cabinet, sku }: { cabinet: Cabinet; sku?: ProductSku }) {
   return (
     <Pressable className="flex-row items-center gap-4 rounded-card border border-line bg-surface p-3" onPress={() => router.push({ pathname: '/cabinets/[cabinetId]', params: { cabinetId: cabinet.id } } as Href)}>
       <View className="h-[88px] w-[88px] items-center justify-center rounded-[18px] bg-background">
-        <ProductImage accessibilityLabel={sku?.name ?? cabinet.name} assetKey={sku?.imageAsset} variant="thumbnail" />
+        <ProductImage accessibilityLabel={sku?.name ?? cabinet.name} assetKey={sku?.imageAsset} imagePath={sku?.imagePath} variant="thumbnail" />
       </View>
       <View className="min-w-0 flex-1 gap-1.5">
         <AppText variant="title" tone="foreground">{cabinet.name}</AppText>

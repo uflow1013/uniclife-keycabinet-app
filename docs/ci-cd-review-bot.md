@@ -1,59 +1,111 @@
-# CI/CD and Review Bot
+# CI/CD 与 Review 流程
 
-This repository uses GitLab merge requests as the only path into the `dev`
-integration branch.
+GitHub `ytwl1013/uniclife-keycabinet-app` 是权威主仓库，负责日常开发、Pull Request、CI 和生产发布。自建 GitLab 仓库只作为备份与历史流程保留，不再作为日常合并入口。
 
-## Branch Policy
+## 分支职责
 
-- `main` remains the default protected branch.
-- `dev` is the integration branch for implementation work.
-- Direct pushes to `dev` are disabled.
-- Merge requests targeting `dev` must pass GitLab CI before GitLab accepts a
-  merge.
-- The Codex review bot reviews non-draft merge requests targeting `dev` and
-  merges the reviewed commit only when the review verdict is `pass`.
+- `main`：生产发布分支，仅接受来自 `dev` 的 GitHub Pull Request；合并后触发 Render。
+- `dev`：日常集成分支，仅接受功能分支或 `ltdev` 的 GitHub Pull Request。
+- `feat/*`、`fix/*`、`ltdev`：实现分支，可以直接推送到 GitHub，但必须通过 Pull Request 才能进入 `dev`。
 
-## Review Bot
+`dev` 和 `main` 都禁止直接推送。紧急修复从 `main` 创建 `fix/*`，通过 Pull Request 合入 `main` 后，还必须再通过 Pull Request 同步回 `dev`。
 
-The project webhook sends merge request events to the existing LAN review bot:
+## GitHub Actions
+
+`.github/workflows/ci.yml` 在以下事件运行：
+
+- 面向 `dev` 或 `main` 的 Pull Request。
+- 推送到 `dev` 或 `main`，用于验证最终合并提交并给 Render 提供检查结果。
+
+唯一必需 Job 名为 `check`，它执行：
+
+- 检查 `AGENTS.md`、`README.md` 和禁止提交的密钥类文件。
+- 使用仓库声明的 pnpm 版本和 Node.js 24 安装锁定依赖。
+- 运行 `pnpm check`，覆盖 lint、TypeScript 类型检查和测试。
+
+在 GitHub 的 Branch protection 或 Ruleset 中为 `dev`、`main` 配置：
+
+- Require a pull request before merging。
+- Require status checks to pass，选择 `CI / check`。
+- Require branches to be up to date before merging。
+- 禁止绕过规则直接推送；如仓库协作人数允许，至少要求 1 次审核。
+
+## Android Release 与 EAS Update
+
+`.github/workflows/android-release.yml` 只响应 `android-vX.Y.Z` 标签（也支持手动
+输入已有标签）。它校验标签与 `frontend/app.json` 的 `expo.version` 一致，调用
+EAS `apk` profile 生成签名 release APK，并将文件以固定名称
+`uniclife-android.apk` 上传到 GitHub Release。打印的二维码不直接指向该文件，
+而是指向本仓库的 GitHub Pages 下载页（`https://uflow1013.github.io/uniclife-keycabinet-app/`），
+下载页的 Android 按钮再指向 `releases/latest/download/uniclife-android.apk`，因此二维码
+不需要随着版本更换，下载页也可以随时补充说明。
+
+`.github/workflows/pages.yml` 只构建并发布 `site/` 目录生成的下载页：`site/**` 的改动合并
+到 `main` 后自动部署，也可手动触发。仓库 Pages 设置必须选择 **GitHub Actions** 作为 Source，
+不得选择“从分支部署”，否则整个仓库（含 `docs/` 与其中的 `.ipa`）都会被发布。
+
+`.github/workflows/eas-update.yml` 是手动触发的 production OTA 发布流程。它向
+EAS `production` channel 发布 JavaScript 和资源更新；已安装的 release APK 会在
+启动时自动检查并在下次启动应用。两个工作流都需要仓库 Secret `EXPO_TOKEN`，该
+Secret 只配置在 GitHub Actions 中，不得提交到仓库。
+
+APK、二维码和首次发布步骤见 [`docs/download-qr/README.md`](download-qr/README.md)。
+
+## Render 发布门禁
+
+`render.yaml` 连接 GitHub `main`，`autoDeployTrigger` 设置为 `checksPass`。因此生产后端只在 `main` 的 GitHub 检查全部通过后部署；`dev` 或功能分支的提交不会直接发布。
+
+Render 的 Build Command 仍会构建后端并运行数据库迁移。当前免费 Web Service 不支持 Pre-Deploy Command；升级付费方案后应把迁移移动到 `preDeployCommand`。
+
+## GitLab 备份
+
+本地远端命名固定为：
+
+```text
+origin  GitHub 主仓库
+gitlab  自建 GitLab 备份仓库
+```
+
+GitLab 不再接收独立实现改动。人工备份只更新专用分支，避免和原有受保护的 `dev`、`main` 发生冲突：
+
+```bash
+git fetch origin --prune
+git push gitlab \
+  origin/main:refs/heads/backup/github-main \
+  origin/dev:refs/heads/backup/github-dev
+```
+
+不要使用 `--force`。如果希望完全自动化，可在 GitLab 配置从 GitHub 到 GitLab 的单向 Pull Mirror，并确保 GitHub 始终是唯一写入源。
+
+## 原 GitLab Review Bot
+
+历史 GitLab Merge Request 的 LAN Review Bot 地址仍为：
 
 ```text
 http://192.168.50.18:8797/gitlab/webhook
 ```
 
-The webhook secret and GitLab bot token are stored in the review bot runtime
-environment, not in this repository.
+Webhook Secret 和 GitLab Bot Token 只保存在 Bot 运行环境中，不进入仓库。该 Bot 与 `.gitlab-ci.yml` 仅用于历史 Merge Request 或灾备演练，不是 GitHub 主流程或 Render 生产发布的门禁。
 
-The bot ignores draft merge requests and merge requests targeting branches other
-than its configured target branches. It writes the review result back to the
-merge request. If GitLab rejects the merge because CI is pending, CI failed, or
-the branch cannot be merged, the merge request remains open for maintainers to
-inspect.
+## 运维检查
 
-## CI Pipeline
+- GitHub 默认分支为 `main`，`dev` 和 `main` 的 Ruleset 已启用。
+- GitHub Pull Request 能看到并通过 `CI / check`。
+- Render 连接 GitHub `main`，Auto-Deploy 为 **After CI Checks Pass**。
+- Render 的 `DATABASE_URL` 使用现有数据库的 Internal Database URL，且未写入仓库。
+- GitLab `backup/github-main` 和 `backup/github-dev` 能按需快进更新。
 
-The current pipeline is intentionally small because this repository is still in
-the initialization planning stage. The `repository_policy` job verifies:
+不得提交生产密钥、Webhook Secret、GitHub/GitLab Token、设备密钥、数据库密码、Cookie、私钥或真实 `.env` 文件。
 
-- `AGENTS.md` and `README.md` exist.
-- Secret-like files such as `.env`, private keys, and certificates are absent;
-  environment-specific `*.example` templates containing placeholders are
-  allowed.
-- Obvious private key material is absent.
-- Secret-like environment assignments are not committed.
+## iOS TestFlight 构建与提交
 
-When frontend, backend, shared contract, or integration test directories are
-added, extend `.gitlab-ci.yml` with the relevant lint, type-check, test, build,
-and contract validation jobs.
+移动端使用 `frontend/eas.json` 的 production profile 生成 App Store 签名的测试包，
+由 EAS 自动递增构建号并向配置的 UnicLife App Store Connect 应用提交。
+`ascAppId` 只标识提交目标，签名及 API Key 由 EAS 凭据服务提供。
+具体命令及提交失败后的复用构建流程见 [部署说明](deployment/README.md#ios-testflight-更新)。
+TestFlight 上传不代表 Apple 外部测试审核通过；先验证内部测试，再处理外部审核。
+移动端实现改动仍通过 GitHub PR 合入 `dev`，生产发布仍遵循 `dev -> main` PR 流程。
 
-## Operational Check
-
-Use GitLab project settings to confirm the live controls:
-
-- `dev` branch exists and is protected.
-- `dev` has direct push disabled.
-- Project webhooks include merge request events for the review bot URL.
-- Project setting "Pipelines must succeed" is enabled.
-
-Do not commit production secrets, webhook secrets, GitLab tokens, device keys,
-database passwords, cookies, or real `.env` files.
+Android 直接安装测试使用 `frontend/eas.json` 的 `apk` profile，继承 production
+环境并生成 release APK；仅执行 EAS Build，不触发 Google Play 提交。下载及更新
+说明见 [部署说明](deployment/README.md#android-apk-直接安装包)。

@@ -15,6 +15,7 @@ import type {
   JoinCabinetRequest,
   Key,
   Loan,
+  PushTokenRequest,
   RegisterRequest,
   ReturnKeyRequest,
   SignInRequest,
@@ -25,8 +26,10 @@ import type {
 
 import { callApi } from './client';
 
-type Session = { token: string; expiresAt: string };
+type Session = { token: string; expiresAt: string | null };
 type AuthResult = { user: CurrentUserAccount; session: Session };
+
+const persistentSession = process.env.EXPO_OS !== 'web';
 
 function json(method: string, body?: unknown): RequestInit {
   return {
@@ -37,13 +40,13 @@ function json(method: string, body?: unknown): RequestInit {
 
 export const backendApi = {
   register: (input: RegisterRequest) =>
-    callApi<AuthResult>('/auth/register', json('POST', input)),
+    callApi<AuthResult>('/auth/register', json('POST', { ...input, persistentSession })),
   signIn: (input: SignInRequest) =>
-    callApi<AuthResult>('/auth/sign-in', json('POST', input)),
+    callApi<AuthResult>('/auth/sign-in', json('POST', { ...input, persistentSession })),
   signOut: (token: string) =>
     callApi<{ signedOut: boolean }>('/auth/sign-out', { ...json('POST'), token }),
-  session: (token: string) =>
-    callApi<{ user: CurrentUserAccount }>('/auth/session', { token }),
+  session: (token: string, timeoutMs?: number) =>
+    callApi<{ user: CurrentUserAccount }>('/auth/session', { token, timeoutMs }),
   requestPasswordReset: (email: string) =>
     callApi<{
       challengeId: string;
@@ -77,6 +80,16 @@ export const backendApi = {
   ) => callApi<{ changed: boolean }>('/users/me/password', { ...json('PATCH', input), token }),
   deleteAccount: (token: string, input: WriteOptions = {}) =>
     callApi<{ deleted: boolean }>('/users/me', { ...json('DELETE', input), token }),
+  registerPushToken: (token: string, input: PushTokenRequest) =>
+    callApi<{ registered: boolean }>(
+      '/users/me/push-tokens',
+      { ...json('POST', input), token },
+    ),
+  unregisterPushToken: (token: string, input: PushTokenRequest) =>
+    callApi<{ removed: boolean }>(
+      '/users/me/push-tokens',
+      { ...json('DELETE', input), token },
+    ),
   submitFeedback: (token: string, input: FeedbackRequest) =>
     callApi<{ submissionId: string; submittedAt: string; thread: FeedbackThread }>(
       '/support/feedback',
