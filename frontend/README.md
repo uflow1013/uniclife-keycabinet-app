@@ -1,6 +1,10 @@
 # UnicLife Key Cabinet Frontend
 
-Expo SDK 54 React Native app for the UnicLife key cabinet product.
+Expo SDK 57 React Native app for the UnicLife key cabinet product.
+
+Native build configuration helpers live in `plugins/`. The camera permission
+plugin runs last so photo-picker configuration cannot remove the Android camera
+permission required by the QR scanner.
 
 The app uses the unified backend request layer for accounts, cabinet access,
 loans, and audit events. Validated local mock data remains for isolated tests and
@@ -60,6 +64,16 @@ The prototype supports `en-US`, `en-GB`, `de-DE`, `fr-FR`, `es-ES`, `it-IT`,
 `pt-PT`, `nl-NL`, `pl-PL`, `zh-CN`, and `zh-TW`, with system-locale selection or an in-app
 override.
 
+## Product manuals
+
+The product contract exposes an optional HTTP/HTTPS `manualUrl`. Home derives the
+manual entry only from cabinets visible to the signed-in account and hides it when
+none of those cabinet SKUs has a manual. The authenticated details route lists one
+row per visible cabinet, including separate rows for cabinets sharing a SKU, and
+opens each manual through `expo-web-browser`. The app never receives Admin or
+database credentials; product metadata continues to come from the unified backend
+request layer.
+
 ## UI conventions
 
 - Use Uniwind/Tailwind CSS 4 `className` utilities and semantic tokens; do not add page-level `StyleSheet` objects.
@@ -72,20 +86,60 @@ override.
 ## Commands
 
 ```bash
-cp .env.development.example .env.local
-pnpm --filter @uniclife/frontend dev
+cp .env.example .env.local
+pnpm dev:frontend
+pnpm pro:frontend
+pnpm web:pro
+pnpm ios:pro
+pnpm android:pro
 pnpm --filter @uniclife/frontend lint
 pnpm --filter @uniclife/frontend typecheck
 pnpm --filter @uniclife/frontend test
 pnpm --filter @uniclife/frontend exec expo export --platform web
 ```
 
-For device development, set `EXPO_PUBLIC_API_BASE_URL` in `.env.local` to the
+For device development, set `EXPO_PUBLIC_API_BASE_URL_DEV` in `.env.local` to the
 development Mac's LAN IPv4 address, for example
-`http://192.168.1.100:4000/api/v1`. The device and Mac must use the same local
-network. Production builds obtain the same public variable names from the EAS
-production environment and require an HTTPS API URL. Never store a secret in an
-`EXPO_PUBLIC_*` variable because Expo embeds it in the client bundle.
+`http://192.168.1.100:4000/api/v1`, and set `EXPO_PUBLIC_API_BASE_URL_PRO` to the
+Render API. Both commands run `expo start` directly so Metro keeps its interactive
+terminal UI and Expo QR code. Stop the previous Metro process before switching
+environments and fully reload the client; the commands clear Metro's transform
+cache. Keep `EXPO_PUBLIC_APP_ENV` out of `.env.local` because the startup command
+is the single source of truth. Run the frontend in its own terminal instead of a
+combined parallel workspace command. The device and Mac must use the same local
+network. Production builds obtain the pro public
+variables from the EAS production environment and require an HTTPS API URL. Never
+store a secret in an `EXPO_PUBLIC_*` variable because Expo embeds it in the client
+bundle.
+
+API calls have a 20-second deadline. If a stored session cannot be checked because
+the API is unreachable, startup completes on the sign-in screen with an offline
+notice instead of displaying an indefinite loader. The stored token is only
+removed when the backend explicitly rejects it, so a temporary outage is not
+misreported as an expired session.
+
+When connectivity returns, `NetworkRecovery` refreshes workspace data or rechecks a
+stored session. While offline and in the foreground, it retries every five seconds
+with at most one recovery request in flight; it also handles returning from system
+settings. A single-admin cabinet may keep key creation/editing, loan, rename, clear-keys, and
+delete-cabinet actions in a per-account Outbox and replay them in order after the session is restored.
+Shared cabinets remain read-only offline, and registration, membership, permission,
+invitation, and hardware actions are never queued.
+The scanner rechecks camera permission and recreates its preview after returning
+to the foreground, clears stale camera failures, and offers an offline retry action.
+Registration links to public Privacy Policy and Terms of Use screens; opening a
+document does not grant consent and returning preserves the registration form.
+
+The native app icon is `src/assets/images/keycabinet_app_logo.png` (1024 × 1024,
+opaque PNG), configured in `app.json`. Icon and native permission/module changes
+require a new binary; Metro reloads do not update the installed app icon.
+
+Customer-support replies use `expo-notifications` for a system banner, app-icon
+badge, and deep link into the conversation. Run `eas init`, configure APNs/FCM
+credentials, and use a notification-enabled development or production build;
+remote push notifications are not available in Expo Go. The EAS project UUID is
+normally embedded by EAS and may use `EXPO_PUBLIC_EAS_PROJECT_ID` as a public
+fallback. Denying notification permission does not disable the in-app inbox.
 
 Activity logs are read-only in the app and cannot be downloaded. All cabinet
 memberships use the single Admin role. Key deletion is permanent; cabinet,

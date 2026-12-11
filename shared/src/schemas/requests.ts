@@ -21,11 +21,13 @@ export const registerRequestSchema = z.object({
   locale: supportedLocaleSchema,
   acceptedTerms: z.literal(true),
   acceptedPrivacy: z.literal(true),
+  persistentSession: z.boolean().optional(),
 });
 
 export const signInRequestSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
+  persistentSession: z.boolean().optional(),
 });
 
 export const passwordResetRequestSchema = z.object({ email: emailSchema });
@@ -49,6 +51,15 @@ export const changePasswordRequestSchema = writeOptionsSchema.extend({
 });
 export const markHomeGuidePromptedRequestSchema = writeOptionsSchema.extend({
   prompted: z.literal(true),
+});
+
+export const pushPlatformSchema = z.enum(['ios', 'android']);
+export const expoPushTokenSchema = z.string().trim().max(255).regex(
+  /^(?:Exponent|Expo)PushToken\[[A-Za-z0-9_-]+\]$/,
+);
+export const pushTokenRequestSchema = z.object({
+  platform: pushPlatformSchema,
+  token: expoPushTokenSchema,
 });
 
 export const feedbackTypeSchema = z.enum(['product', 'application']);
@@ -192,6 +203,8 @@ export const eventListQuerySchema = z.object({
 
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 export type SignInRequest = z.infer<typeof signInRequestSchema>;
+export type PushPlatform = z.infer<typeof pushPlatformSchema>;
+export type PushTokenRequest = z.infer<typeof pushTokenRequestSchema>;
 export type InitializeCabinetRequest = z.infer<typeof initializeCabinetRequestSchema>;
 export type CreateCabinetJoinInvitationRequest = z.infer<
   typeof createCabinetJoinInvitationRequestSchema

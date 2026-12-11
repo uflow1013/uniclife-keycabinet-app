@@ -14,6 +14,7 @@ import { registerAuthRoutes } from '../modules/auth/routes.js';
 import { registerCabinetRoutes } from '../modules/cabinets/routes.js';
 import { registerKeyRoutes } from '../modules/keys/routes.js';
 import { registerRecordRoutes } from '../modules/records/routes.js';
+import { registerProductRoutes } from '../modules/products/routes.js';
 import { RealtimeHub } from '../modules/realtime/hub.js';
 import { registerRealtimeRoutes } from '../modules/realtime/routes.js';
 import { registerSupportRoutes } from '../modules/support/routes.js';
@@ -22,11 +23,16 @@ import {
   createSmtpFeedbackNotifier,
   type FeedbackNotifier,
 } from '../integrations/notifications/feedback-notifier.js';
+import {
+  createExpoPushNotifier,
+  type ExpoPushNotifier,
+} from '../integrations/notifications/expo-push-notifier.js';
 import type { PasswordResetNotifier } from '../integrations/notifications/password-reset-notifier.js';
 
 export type BuildServerOptions = {
   feedbackNotifier?: FeedbackNotifier;
   passwordResetNotifier?: PasswordResetNotifier;
+  pushNotifier?: ExpoPushNotifier;
   realtime?: RealtimeHub;
 };
 
@@ -49,6 +55,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
 
   const realtime = options.realtime ?? new RealtimeHub();
   const feedbackNotifier = options.feedbackNotifier ?? createSmtpFeedbackNotifier();
+  const pushNotifier = options.pushNotifier ?? createExpoPushNotifier();
   realtime.start();
 
   await app.register(sensible);
@@ -69,9 +76,11 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
   });
 
   await app.register(registerHealthRoutes, { prefix: '/api/v1/health' });
+  await app.register(registerProductRoutes, { prefix: '/api/v1/products' });
   await app.register(registerAdminRoutes, {
     notifier: feedbackNotifier,
     prefix: '/api/v1/admin',
+    pushNotifier,
     realtime,
   });
   await app.register(registerAuthRoutes, {
@@ -80,7 +89,11 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     realtime,
   });
   await app.register(registerUserRoutes, { prefix: '/api/v1/users', realtime });
-  await app.register(registerCabinetRoutes, { prefix: '/api/v1/cabinets', realtime });
+  await app.register(registerCabinetRoutes, {
+    prefix: '/api/v1/cabinets',
+    pushNotifier,
+    realtime,
+  });
   await app.register(registerKeyRoutes, { prefix: '/api/v1', realtime });
   await app.register(registerRecordRoutes, { prefix: '/api/v1/records' });
   await app.register(registerSupportRoutes, {

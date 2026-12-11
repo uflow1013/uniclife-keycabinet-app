@@ -7,7 +7,7 @@ Authorization: Bearer <opaque-session-token>
 Content-Type: application/json
 ```
 
-会话 Token 只在注册或登录成功时返回一次，数据库仅保存带服务端 pepper 的摘要。Expo 前端将 Token 放入 iOS Keychain / Android Keystore（Expo SecureStore）；Web 开发仅保存在当前标签页的 sessionStorage，不写入普通日志或 AsyncStorage。`/admin/*` 是例外：它只接受部署平台注入的独立服务端令牌，由 Next.js 管理后台在服务端调用，浏览器不得直接请求或持有该令牌。
+会话 Token 只在注册或登录成功时返回一次，数据库仅保存带服务端 pepper 的摘要。Expo 前端将 Token 和最小账户快照放入 iOS Keychain / Android Keystore（Expo SecureStore）；Web 开发仅保存在当前标签页的 sessionStorage，不写入普通日志或 AsyncStorage。移动端注册/登录传入 `persistentSession: true`，会话没有时间到期点，但仍可由退出、密码重置、账户停用或删号撤销；在应用内修改密码会撤销其他设备会话。Web 会话不传该字段，继续使用 `AUTH_SESSION_TTL_DAYS`。`/admin/*` 是例外：它只接受部署平台注入的独立服务端令牌，由 Next.js 管理后台在服务端调用，浏览器不得直接请求或持有该令牌。
 
 ## 稳定返回格式
 
@@ -47,9 +47,11 @@ Zod 参数校验失败返回 HTTP 400 / `VALIDATION_ERROR`；无会话和会话�
 | POST | `/auth/password-resets/complete` | 修改密码并撤销全部旧会话 | 公开 |
 | GET | `/users/me` | 当前账户资料 | 登录 |
 | PATCH | `/users/me/home-guide` | 记录当前账户已处理首页导航提示 | 本人 |
-| PATCH | `/users/me/profile` | 更新名称和头像 URI | 本人 |
+| PATCH | `/users/me/profile` | 更新名称；`avatarUri` 仅兼容历史客户端，当前移动端头像只保存在本机 | 本人 |
 | PATCH | `/users/me/email` | 更新邮箱 | 本人 |
 | PATCH | `/users/me/password` | 校验当前密码后修改密码 | 本人 |
+| POST | `/users/me/push-tokens` | 注册或更新当前会话设备的 Expo 推送令牌 | 本人 |
+| DELETE | `/users/me/push-tokens` | 移除当前账户的指定 Expo 推送令牌 | 本人 |
 | DELETE | `/users/me` | 匿名化并停用账户；若仍是任意箱子的超级管理员则返回 409，需先转让或删除箱子 | 本人 |
 | POST | `/support/feedback` | 提交产品/应用反馈并通过后端 SMTP 发送邮件 | 登录 |
 | GET | `/support/feedback` | 查询当前用户最近的反馈会话摘要；支持 `limit=1..100` | 本人 |
@@ -66,11 +68,16 @@ Zod 参数校验失败返回 HTTP 400 / `VALIDATION_ERROR`；无会话和会话�
   "displayName": "Example Person",
   "locale": "zh-CN",
   "acceptedTerms": true,
-  "acceptedPrivacy": true
+  "acceptedPrivacy": true,
+  "persistentSession": true
 }
 ```
 
+登录请求同样可传 `persistentSession: true`。响应中的 `session.expiresAt` 在持久移动会话中为 `null`，在限时 Web 会话中为 ISO 时间。该字段只控制时间过期，不影响服务端主动撤销。
+
 注册、登录、`GET /auth/session` 和当前账户写接口返回的本人资料还包含 `loginCount`、`lastLoginAt` 与 `homeGuidePromptedAt`。注册并创建会话计为第一次登录；每次密码登录在数据库事务内原子增加次数并更新时间。首页导航提示接口只接受 `prompted: true`，可携带 `requestId`，并记录成功审计。登录统计和导航状态不会出现在柜体成员或活动参与者资料中。
+
+推送令牌接口只接受 `ios|android` 和合法的 `ExpoPushToken[...]`/`ExponentPushToken[...]`。令牌绑定当前登录会话，同一令牌再次注册时转移到最新账户和会话；退出登录、会话失效或账户停用后不会再用于发送。服务端响应、审计和业务日志均不得输出原始推送令牌。
 
 ```json
 {
@@ -88,6 +95,10 @@ Zod 参数校验失败返回 HTTP 400 / `VALIDATION_ERROR`；无会话和会话�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/admin/overview` | 用户、有效会话、柜体指标，近 7 日活动趋势与最近审计事件 |
+| GET | `/admin/products` | 产品列表；支持 `query`、`limit`、`offset` |
+| GET | `/admin/products/:productId` | 产品、图片元数据、不可变二维码和已初始化柜体数量 |
+| POST | `/admin/products` | 创建 SKU、预处理图片和永久产品二维码 |
+| PATCH | `/admin/products/:productId` | 更新产品展示资料和可选图片；不能修改 SKU 或二维码 |
 | GET | `/admin/users` | 全局用户列表；支持 `query`、`status=all\|active\|disabled`、`limit`、`offset` |
 | GET | `/admin/users/:userId` | 用户详情、有效会话数、绑定柜体状态、产品与钥匙统计，以及柜体的全部有效管理员 |
 | GET | `/admin/feedback` | 全局客服反馈；支持 `query`、会话 `status`、`limit`、`offset` |
@@ -98,6 +109,34 @@ Zod 参数校验失败返回 HTTP 400 / `VALIDATION_ERROR`；无会话和会话�
 | PATCH | `/admin/users/:userId/status` | 启用或停用用户；停用会撤销该用户全部有效会话 |
 
 用户状态写操作限制为每分钟 20 次，并写入 `admin.user_status_updated` 审计事件，记录目标用户、变更前后状态和环境管理员标识。返回数据不包含密码哈希、会话 Token、审计 metadata 或其他管理密钥。
+
+产品创建请求中的 `image` 必须已经由 Admin 浏览器转换为最长边不超过 1280px、文件不超过 700 KiB 的 WebP。后端只校验 Base64 长度、WebP 文件签名和 SHA-256 摘要后保存，不负责解码、旋转、缩放或压缩。创建和更新分别限制为每分钟 10 次和 20 次，并记录 `admin.product_created` / `admin.product_updated` 成功或失败审计。
+
+`manualUrl` 为可选字段：可以不传、传空字符串，或填写 `http://` / `https://` 网页地址。留空时数据库保存空字符串，API 产品响应省略 `manualUrl`；App 只有在当前账户至少一个箱子的产品配置了说明书时，才展示说明书入口。
+
+```json
+{
+  "sku": "BG5163-BK",
+  "model": "BG5163",
+  "name": "32 位钥匙柜",
+  "color": "黑色",
+  "capacity": 32,
+  "description": "产品说明",
+  "manualUrl": "https://example.com/manual",
+  "image": {
+    "data": "<preprocessed-webp-base64>",
+    "mimeType": "image/webp",
+    "byteSize": 182400,
+    "width": 960,
+    "height": 1280,
+    "sha256": "<64-lowercase-hex-characters>"
+  }
+}
+```
+
+SKU 在创建时转为大写，创建后没有修改或删除接口；产品二维码格式仍为 `uniclife://cabinet/v1/init/<SKU>/<PRODUCT_CODE>`，随机码只生成一次。更新请求不接受 SKU 或二维码，并携带 `expectedVersion` 做乐观并发控制。已有任一柜体使用产品后，容量不可修改并返回 HTTP 409 / `PRODUCT_CAPACITY_LOCKED`；图片、名称、型号、颜色、描述和可选说明书地址仍可修改。
+
+`GET /products/:productId/image?v=<version>` 是无需用户会话的产品 WebP 图片读取接口，供扫码结果和柜体页面展示。响应包含内容摘要 ETag；匹配当前 `v` 的 URL 可长期 immutable 缓存，无版本 URL 只短期缓存。图片更新会递增 URL 的 `v`，客户端因此不会继续显示旧图。
 
 `GET /admin/users/:userId` 仅接受管理服务端令牌，不接受普通用户会话。路径中的 `userId` 必须是 1–128 字符的有效实体 ID；用户不存在或已删除时返回 HTTP 404 / `USER_NOT_FOUND`。响应中的 `cabinets` 只包含目标用户当前有效绑定的柜体，`administrators` 只包含该柜体当前有效且未删除的管理员账户。
 
@@ -320,6 +359,8 @@ Zod 参数校验失败返回 HTTP 400 / `VALIDATION_ERROR`；无会话和会话�
 - `EMAIL_ALREADY_REGISTERED`、`INVALID_CREDENTIALS`
 - `RESET_CHALLENGE_INVALID`、`RESET_CODE_INVALID`
 - `FEEDBACK_UNAVAILABLE`、`FEEDBACK_SEND_FAILED`
+- `PRODUCT_NOT_FOUND`、`PRODUCT_CAPACITY_LOCKED`、`PRODUCT_VERSION_CONFLICT`
+- `PRODUCT_IMAGE_SIZE_INVALID`、`PRODUCT_IMAGE_FORMAT_INVALID`、`PRODUCT_IMAGE_HASH_INVALID`、`PRODUCT_IMAGE_VERSION_NOT_FOUND`
 - `QR_NOT_FOUND`、`QR_DISABLED`
 - `JOIN_INVITATION_NOT_FOUND`、`JOIN_INVITATION_REVOKED`、`JOIN_INVITATION_USED`、`JOIN_INVITATION_EXPIRED`、`JOIN_INVITATION_INVALID`
 - `MEMBERSHIP_REQUIRED`、`MEMBER_NOT_FOUND`

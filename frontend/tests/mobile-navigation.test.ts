@@ -103,15 +103,32 @@ describe('simplified mobile navigation architecture', () => {
     expect(refreshControl).toContain('<RefreshControl');
     expect(refreshHook).toContain('actions.refresh()');
     expect(account).toContain('onRefresh={onRefresh}');
-    expect(accountUi).toContain('<AppRefreshControl');
-    expect(home).toContain('<AppRefreshControl');
-    expect(activity).toContain('<AppRefreshControl');
-    expect(notifications).toContain('<AppRefreshControl');
+    expect(accountUi).toContain('refreshControl={refreshControl}');
+    expect(home).toContain('refreshControl={refreshControl}');
+    expect(activity).toContain('refreshControl={refreshControl}');
+    expect(notifications).toContain('refreshControl={refreshControl}');
     expect(cabinet).toContain('<CabinetKeys');
     expect(cabinet).toContain('<CabinetActivity');
     expect(cabinet).toContain('<CabinetSettings');
-    expect(cabinetSections.match(/<AppRefreshControl/g)).toHaveLength(2);
-    expect(keyGrid).toContain('<AppRefreshControl');
+    expect(cabinetSections.match(/refreshControl=\{refreshControl\}/g)).toHaveLength(2);
+    expect(keyGrid).toContain('refreshControl={refreshControl}');
+  });
+
+  it('keeps the entire Home viewport pullable when the cabinet list is short', () => {
+    const home = source('src/app/(tabs)/index.tsx');
+
+    expect(home).toContain('alwaysBounceVertical');
+    expect(home).toContain('contentContainerStyle={{ flexGrow: 1 }}');
+  });
+
+  it('shows auto-login progress and an App Bar retry while offline', () => {
+    const rootLayout = source('src/app/_layout.tsx');
+    const home = source('src/app/(tabs)/index.tsx');
+
+    expect(rootLayout).toContain("t('auth.signIn.signingIn')");
+    expect(home).toContain('testID="home-offline-retry"');
+    expect(home).toContain('await actions.refresh()');
+    expect(home).toContain("t('common.offline')");
   });
 
   it('keeps authenticated workspace data fresh through realtime events and lifecycle recovery', () => {
@@ -218,10 +235,27 @@ describe('simplified mobile navigation architecture', () => {
     expect(notifications).toContain('if (item.href) router.push(item.href)');
   });
 
+  it('shows the manuals entry only when a visible cabinet has a manual link', () => {
+    const home = source('src/app/(tabs)/index.tsx');
+    const layout = source('src/app/(details)/_layout.tsx');
+    const manuals = source('src/features/manuals/components/manuals-screen.tsx');
+
+    expect(home).toContain('selectCabinetManuals(cabinets, selectors.skuById)');
+    expect(home).toContain('{manuals.length ? (');
+    expect(home).toContain('testID="home-manuals-button"');
+    expect(home).toContain("router.push('/(details)/manuals' as Href)");
+    expect(layout).toContain('<Stack.Screen name="manuals"');
+    expect(manuals).toContain('WebBrowser.openBrowserAsync(item.url)');
+    expect(manuals).toContain('testID={`manual-item-${item.cabinet.id}`}');
+  });
+
   it('provides menu and calendar filters with cabinet-grouped return cards', () => {
     const borrowed = source('src/features/cabinet-prototype/components/borrowed-keys-screen.tsx');
     const filterMenu = source('src/features/cabinet-prototype/components/borrowed-keys-filter-menu.tsx');
     const checkoutKeyboardAccessory = source('src/features/cabinet-prototype/components/checkout-keyboard-accessory.tsx');
+    const webCheckoutKeyboardAccessory = source(
+      'src/features/cabinet-prototype/components/checkout-keyboard-accessory.web.tsx',
+    );
     const dateRangeCalendar = source('src/components/ui/date-range-calendar.tsx');
     const dateRangeModal = source('src/components/ui/date-range-picker-modal.tsx');
     const dateTimeField = source('src/components/ui/date-time-field.tsx');
@@ -252,9 +286,8 @@ describe('simplified mobile navigation architecture', () => {
     expect(borrowed).toContain('<CabinetSectionHeader');
     expect(borrowed).toContain("time === 'custom'");
     expect(borrowed).toContain('borrowed.returnAction');
-    expect(borrowed).toContain("t(trKey('borrowed.borrowerLabel'))");
-    expect(borrowed).toContain('<AppText variant="label" tone="foreground">{loan.borrowerName}</AppText>');
-    expect(borrowed).toContain("{' / '}");
+    expect(borrowed).toContain('<AppText variant="caption" tone="muted">{loan.borrowerName}</AppText>');
+    expect(borrowed).toContain("{' : '}");
     expect(borrowed).not.toContain('borrowed.quickReturn');
     expect(borrowed).not.toContain('borrowed.cabinetAndSlot');
     expect(borrowed).toContain('borrowed.returnConfirmationDescription');
@@ -274,6 +307,8 @@ describe('simplified mobile navigation architecture', () => {
     expect(checkoutKeyboardAccessory).toContain('h-8 justify-center rounded-pill bg-brand px-3 shadow-card');
     expect(checkoutKeyboardAccessory).toContain('hitSlop={6}');
     expect(checkoutKeyboardAccessory).not.toContain('<ActionButton');
+    expect(webCheckoutKeyboardAccessory).not.toContain('InputAccessoryView');
+    expect(webCheckoutKeyboardAccessory).toContain('return null');
     expect(checkout).toContain("Keyboard.addListener('keyboardDidShow'");
     expect(checkout).toContain('Keyboard.dismiss()');
     expect(checkout).toContain('compact={keyboardVisible}');
@@ -296,8 +331,19 @@ describe('simplified mobile navigation architecture', () => {
 
   it('uses the native camera path for product initialization and invitation joining', () => {
     const scan = source('src/features/scan/components/scan-flow.tsx');
+    const scanRoute = source('src/app/(details)/scan.tsx');
     expect(scan).toContain('<CameraView');
     expect(scan).toContain('onBarcodeScanned');
+    expect(scan).toContain('ImagePicker.launchImageLibraryAsync');
+    expect(scan).toContain("scanFromURLAsync(imageUri, ['qr'])");
+    expect(scan).toContain("t('scan.chooseQrImage')");
+    expect(scan).toContain('getScanModeMismatch(mode, normalizedCode)');
+    expect(scan).toContain("t('scan.productQrInJoinDescription')");
+    expect(scan).toContain("t('scan.joinQrInInitializeDescription')");
+    expect(scan).toContain("? t('scan.initializeAlignCode')");
+    expect(scan).toContain("? t('scan.joinAlignCode')");
+    expect(scan).toContain(": t('scan.alignCode')");
+    expect(scanRoute).toContain("rawMode === 'initialize' || rawMode === 'join' ? rawMode : 'auto'");
     expect(scan).toContain("t('scan.cabinetName')");
     expect(scan).toContain('await actions.initializeCabinet');
     expect(scan).toContain('await actions.joinCabinet');

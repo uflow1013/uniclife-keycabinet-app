@@ -35,6 +35,7 @@ type NotificationsContextValue = {
 };
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
+const emptyReadIds = new Set<string>();
 
 const eventIcon = {
   checkOut: { icon: 'checkOut', tone: 'warning' },
@@ -50,31 +51,39 @@ const eventIcon = {
   admin: { icon: 'settings', tone: 'accent' },
 } as const satisfies Record<string, { icon: AppIconName; tone: AppIconTone }>;
 
+function supportReadId(thread: { id: string; latestSupportMessageAt: string | null }): string {
+  return `support:${thread.id}:${thread.latestSupportMessageAt ?? 'none'}`;
+}
+
 export function NotificationsProvider({ children }: PropsWithChildren) {
   const app = usePrototypeApp();
   const { actions, currentUser, state } = useApp();
   const { t } = useTranslation();
-  const [readIds, setReadIds] = useState<Set<string>>(new Set());
-  const [loadedStorageKey, setLoadedStorageKey] = useState<string | null>(null);
+  const [storedReadState, setStoredReadState] = useState<{
+    ids: Set<string>;
+    storageKey: string | null;
+  }>({ ids: emptyReadIds, storageKey: null });
   const storageKey = `uniclife.notifications.read.v1.${currentUser?.id ?? 'anonymous'}`;
+  const readIds = storedReadState.storageKey === storageKey
+    ? storedReadState.ids
+    : emptyReadIds;
 
   useEffect(() => {
     let active = true;
-    setReadIds(new Set());
-    setLoadedStorageKey(null);
     void AsyncStorage.getItem(storageKey)
       .then((stored) => {
         if (!active) return;
+        let ids = emptyReadIds;
         if (stored) {
           const parsed: unknown = JSON.parse(stored);
           if (Array.isArray(parsed)) {
-            setReadIds(new Set(parsed.filter((id): id is string => typeof id === 'string')));
+            ids = new Set(parsed.filter((id): id is string => typeof id === 'string'));
           }
         }
-        setLoadedStorageKey(storageKey);
+        setStoredReadState({ ids, storageKey });
       })
       .catch(() => {
-        if (active) setLoadedStorageKey(storageKey);
+        if (active) setStoredReadState({ ids: emptyReadIds, storageKey });
       });
     return () => {
       active = false;
@@ -82,10 +91,10 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   }, [storageKey]);
 
   const saveReadIds = useCallback((next: Set<string>) => {
-    if (loadedStorageKey !== storageKey) return;
-    setReadIds(next);
+    if (storedReadState.storageKey !== storageKey) return;
+    setStoredReadState({ ids: next, storageKey });
     void AsyncStorage.setItem(storageKey, JSON.stringify([...next])).catch(() => undefined);
-  }, [loadedStorageKey, storageKey]);
+  }, [storageKey, storedReadState.storageKey]);
 
   const supportThreadsByNotificationId = useMemo(() => new Map(
     state.feedbackThreads.map((thread) => [`support:${thread.id}`, thread]),
@@ -94,6 +103,10 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   const markRead = useCallback((id: string) => {
     const supportThread = supportThreadsByNotificationId.get(id);
     if (supportThread) {
+      const localReadId = supportReadId(supportThread);
+      if (!readIds.has(localReadId)) {
+        saveReadIds(new Set([...readIds, localReadId]));
+      }
       if (supportThread.unreadMessageCount > 0) {
         void actions.markFeedbackThreadRead({ feedbackId: supportThread.id }).catch(() => undefined);
       }
@@ -105,7 +118,10 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
 
   const notifications = useMemo<AppNotification[]>(() => {
     const eventNotifications: AppNotification[] = app.events
-      .filter(isNotifiableEvent)
+      .filter((event) => isNotifiableEvent(event, {
+        cabinetRole: app.cabinets.find((cabinet) => cabinet.id === event.cabinetId)?.role,
+        currentUserId: app.currentUserId,
+      }))
       .map((event) => ({
       id: event.id,
       title: event.title,
@@ -114,7 +130,27 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
       icon: eventIcon[event.kind].icon,
       tone: eventIcon[event.kind].tone,
       read: readIds.has(event.id),
+      href: `/(details)/cabinets/${event.cabinetId}` as Href,
     }));
+    const overdueNotifications: AppNotification[] = app.keys
+      .filter((key) => key.status === 'overdue' && key.activeLoan?.expectedReturnAt)
+      .map((key) => {
+        const cabinet = app.cabinets.find((candidate) => candidate.id === key.cabinetId);
+        const id = `overdue:${key.activeLoan!.id}:${key.activeLoan!.expectedReturnAt}`;
+        return {
+          id,
+          title: t('notifications.overdueTitle', { key: key.name }),
+          body: t('notifications.overdueBody', { cabinet: cabinet?.name ?? '' }),
+          createdAt: key.activeLoan!.expectedReturnAt!,
+          icon: 'key',
+          tone: 'danger',
+          read: readIds.has(id),
+          href: {
+            pathname: '/cabinets/[cabinetId]/keys/[keyId]',
+            params: { cabinetId: key.cabinetId, keyId: key.id },
+          } as Href,
+        };
+      });
     const supportNotifications: AppNotification[] = state.feedbackThreads
       .filter((thread) => thread.supportMessageCount > 0 && thread.latestSupportMessageAt)
       .map((thread) => ({
@@ -126,22 +162,31 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
         createdAt: thread.latestSupportMessageAt!,
         icon: 'support',
         tone: 'brand',
-        read: thread.unreadMessageCount === 0,
+        read: thread.unreadMessageCount === 0 || readIds.has(supportReadId(thread)),
         href: `/(details)/account/feedback/${thread.id}` as Href,
       }));
-    return [...supportNotifications, ...eventNotifications].sort(
+    return [...supportNotifications, ...overdueNotifications, ...eventNotifications].sort(
       (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
     );
-  }, [app.events, readIds, state.feedbackThreads, t]);
+  }, [app.cabinets, app.currentUserId, app.events, app.keys, readIds, state.feedbackThreads, t]);
 
   const markAllRead = useCallback(() => {
-    saveReadIds(new Set(app.events.filter(isNotifiableEvent).map((event) => event.id)));
+    saveReadIds(new Set([
+      ...app.events.filter((event) => isNotifiableEvent(event, {
+        cabinetRole: app.cabinets.find((cabinet) => cabinet.id === event.cabinetId)?.role,
+        currentUserId: app.currentUserId,
+      })).map((event) => event.id),
+      ...app.keys
+        .filter((key) => key.status === 'overdue' && key.activeLoan?.expectedReturnAt)
+        .map((key) => `overdue:${key.activeLoan!.id}:${key.activeLoan!.expectedReturnAt}`),
+      ...state.feedbackThreads.map(supportReadId),
+    ]));
     for (const thread of state.feedbackThreads) {
       if (thread.unreadMessageCount > 0) {
         void actions.markFeedbackThreadRead({ feedbackId: thread.id }).catch(() => undefined);
       }
     }
-  }, [actions, app.events, saveReadIds, state.feedbackThreads]);
+  }, [actions, app.cabinets, app.currentUserId, app.events, app.keys, saveReadIds, state.feedbackThreads]);
 
   const value = useMemo<NotificationsContextValue>(() => ({
     notifications,

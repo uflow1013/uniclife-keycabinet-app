@@ -140,9 +140,9 @@ export function AccountScreen() {
         />
         <View className="w-full items-center gap-1 px-4">
           <View className="max-w-full flex-col items-start justify-center gap-2">
-            <View className="rounded-pill bg-accent-soft px-2.5 py-1">
+            {/* <View className="rounded-pill bg-accent-soft px-2.5 py-1">
               <AppText variant="caption" tone="accent">{t('cabinet.role.admin')}</AppText>
-            </View>
+            </View> */}
             <AppText className="min-w-0 shrink text-center" numberOfLines={1} variant="pageTitle" tone="foreground">
               {currentUser.displayName}
             </AppText>
@@ -236,20 +236,22 @@ export function AccountScreen() {
         size="fixed"
         title={t('account.languageTitle')}
         visible={languageOpen}>
-        <View accessibilityRole="radiogroup" className="gap-2 pb-2">
-          <ChoiceChip
-            label={t('account.systemLanguage')}
-            onPress={() => void updateLanguage('system')}
-            selected={preference === 'system'}
-          />
-          {supportedLocales.map((supportedLocale) => (
+        <View accessibilityRole="radiogroup">
+          <View className="gap-2 pb-2">
             <ChoiceChip
-              key={supportedLocale}
-              label={localeLabels[supportedLocale]}
-              onPress={() => void updateLanguage(supportedLocale)}
-              selected={preference === supportedLocale}
+              label={t('account.systemLanguage')}
+              onPress={() => void updateLanguage('system')}
+              selected={preference === 'system'}
             />
-          ))}
+            {supportedLocales.map((supportedLocale) => (
+              <ChoiceChip
+                key={supportedLocale}
+                label={localeLabels[supportedLocale]}
+                onPress={() => void updateLanguage(supportedLocale)}
+                selected={preference === supportedLocale}
+              />
+            ))}
+          </View>
         </View>
         {pending === 'language' ? (
           <AppText variant="caption" tone="muted">
