@@ -1,6 +1,13 @@
 import { createTranslation, defineAccountTranslation } from './create';
 
 export const zhCN = createTranslation({
+  androidUpdate: {
+    title: '发现新版本',
+    message: '请从官方下载页下载 %{version} 版安装包，直接覆盖安装即可。',
+    download: '打开下载页',
+    later: '稍后',
+    openFailed: '无法打开下载页，请重试。',
+  },
   common: { brandName: 'UnicLife', appName: '钥匙柜', online: '在线', offline: '离线', maintenance: '维护中', demoDataOnly: '本地工作区', loading: '加载中…', retry: '重试', cancel: '取消', confirm: '确认', done: '完成', save: '保存', date: '日期', time: '时间', locationFloor: '%{location} · %{floor}', cabinetMeta: '%{slots} 个钥匙位 · %{overdue} 个逾期', modelCapacity: '型号：%{model} · 容量：%{count} 把钥匙', demoBadge: '预览' },
   navigation: { home: '首页', cabinets: '箱子', scan: '扫码', activity: '活动', account: '账户', team: '账户', actionModal: '操作确认' },
   home: {

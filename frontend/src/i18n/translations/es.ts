@@ -1,6 +1,13 @@
 import { createTranslation, defineAccountTranslation } from './create';
 
 export const es = createTranslation({
+  androidUpdate: {
+    title: 'Nueva versión disponible',
+    message: 'Descarga la versión %{version} desde la página oficial e instálala sobre la aplicación actual.',
+    download: 'Abrir página de descarga',
+    later: 'Más tarde',
+    openFailed: 'No se pudo abrir la página de descarga. Inténtalo de nuevo.',
+  },
   common: { online: 'En línea', offline: 'Sin conexión', maintenance: 'Mantenimiento', loading: 'Cargando…', cancel: 'Cancelar', confirm: 'Confirmar', done: 'Hecho', save: 'Guardar', demoDataOnly: 'Espacio local', demoBadge: 'Vista previa' },
   navigation: { home: 'Inicio', cabinets: 'Armarios', scan: 'Escanear', activity: 'Actividad', account: 'Cuenta', team: 'Cuenta' },
   home: { greeting: 'Qué bueno verte, %{name}', eyebrow: 'Gestión de llaves', title: 'Cada llave, bajo control.', description: 'Consulta disponibilidad, préstamos y actividad en un solo lugar.', summaryCabinets: 'Armarios', summaryAvailable: 'Disponibles', summaryOverdue: 'Vencidas', viewAll: 'Ver todo', startScan: 'Conectar armario', quickActionsTitle: 'Acciones rápidas', loanDue: '%{cabinet} · vence %{date}' },

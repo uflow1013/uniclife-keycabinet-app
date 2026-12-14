@@ -3,6 +3,13 @@ import { zhCN } from './zh-cn';
 
 export const zhTW = createTranslation({
   ...zhCN,
+  androidUpdate: {
+    title: '發現新版本',
+    message: '請從官方下載頁下載 %{version} 版安裝檔，直接覆蓋安裝即可。',
+    download: '開啟下載頁',
+    later: '稍後',
+    openFailed: '無法開啟下載頁，請再試一次。',
+  },
   navigation: { ...zhCN.navigation, home: '首頁', cabinets: '箱子', scan: '掃碼', activity: '活動', account: '帳戶', team: '帳戶' },
   home: { ...zhCN.home, greeting: '你好，%{name}', scanTitle: '掃描箱子', scanDescription: '直接開啟相機並連接支援的箱子', contactSupport: '聯絡客服', userGuide: '使用說明', cabinetsTitle: '你的箱子', quickActionsTitle: '快速操作', loanNoDue: '%{cabinet} · 暫無預計歸還時間', supportUnavailableTitle: '客服服務升級中', supportUnavailableDescription: '請稍後再試。', guideBack: '上一步', guideNext: '下一步', guideDone: '完成', guideSkip: '略過' },
   notifications: { ...zhCN.notifications, overdueTitle: '「%{key}」已逾期', overdueBody: '開啟「%{cabinet}」查看或歸還這把鑰匙。', alertsChannelName: '鑰匙與箱子提醒' },

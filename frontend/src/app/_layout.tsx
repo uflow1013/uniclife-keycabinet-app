@@ -10,6 +10,7 @@ import { I18nProvider, useTranslation } from '@/i18n';
 import { NotificationsProvider } from '@/features/notifications/notifications-provider';
 import { SystemNotifications } from '@/features/notifications/system-notifications';
 import { AppAutoRefresh } from '@/features/app-refresh/app-auto-refresh';
+import { AndroidUpdatePrompt } from '@/features/app-refresh/android-update-prompt';
 import { NetworkRecovery } from '@/features/app-refresh/network-recovery';
 import { useAppTheme } from '@/styles/theme';
 
@@ -67,7 +68,12 @@ function AppNavigationGate() {
     );
   }
 
-  return <AppNavigation />;
+  return (
+    <>
+      <AppNavigation />
+      <AndroidUpdatePrompt />
+    </>
+  );
 }
 
 export default function RootLayout() {
