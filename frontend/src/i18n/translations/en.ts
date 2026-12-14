@@ -1,4 +1,11 @@
 export const en = {
+  androidUpdate: {
+    title: 'New version available',
+    message: 'Download version %{version} from the official page and install it over your current app.',
+    download: 'Open download page',
+    later: 'Later',
+    openFailed: 'Could not open the download page. Try again.',
+  },
   common: {
     brandName: 'UnicLife', appName: 'Key Cabinet', online: 'Online', offline: 'Offline', maintenance: 'Maintenance',
     demoDataOnly: 'Local workspace', loading: 'Loading…', retry: 'Try again', cancel: 'Cancel', confirm: 'Confirm', done: 'Done', save: 'Save', date: 'Date', time: 'Time',

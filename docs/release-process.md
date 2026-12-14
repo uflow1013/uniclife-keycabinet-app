@@ -173,6 +173,14 @@ pnpm dlx eas-cli@latest update --channel production --message "更新说明" --e
   git tag -d android-v1.1.0
   ```
 
+### C. App 内 APK 更新提示
+
+带更新提示的 Android 生产版在启动时查询 GitHub 的最新正式 Release。只有 `android-vX.Y.Z` 比当前安装版本更高，且 `uniclife-android.apk` 已上传时，才会显示「发现新版本」。点击「打开下载页」会用浏览器打开官方安装指南，用户下载后通过 Android 安装器覆盖安装。
+
+查询成功且没有新版时，最早在 6 小时后的启动再次检查。选择「稍后」或打开下载页后，最早在 24 小时后的启动再次检查。断网或 GitHub 请求失败时，App 继续正常启动。
+
+要让已经安装 `1.0.0` 的用户也能收到升级提醒，可以在发布新版 APK 前，将更新提示作为兼容 `1.0.0` 的 OTA 发到 `production` 通道。如果提示随 `1.1.0` 安装包首次发布，`1.0.0` 用户要先手动覆盖安装一次。
+
 ## 五、iOS 发布流程（TestFlight 与 App Store）
 
 iOS 没有 GitHub Actions 工作流，目前由本地命令触发 EAS 构建。iOS 同样可以使用 OTA。

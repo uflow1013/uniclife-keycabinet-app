@@ -1,6 +1,13 @@
 import { createTranslation, defineAccountTranslation } from './create';
 
 export const pl = createTranslation({
+  androidUpdate: {
+    title: 'Dostępna jest nowa wersja',
+    message: 'Pobierz wersję %{version} z oficjalnej strony i zainstaluj ją jako aktualizację aplikacji.',
+    download: 'Otwórz stronę pobierania',
+    later: 'Później',
+    openFailed: 'Nie udało się otworzyć strony pobierania. Spróbuj ponownie.',
+  },
   common: { online: 'Online', offline: 'Offline', maintenance: 'Konserwacja', loading: 'Wczytywanie…', cancel: 'Anuluj', confirm: 'Potwierdź', done: 'Gotowe', save: 'Zapisz', demoDataOnly: 'Lokalna przestrzeń', demoBadge: 'Podgląd' },
   navigation: { home: 'Start', cabinets: 'Szafki', scan: 'Skanuj', activity: 'Aktywność', account: 'Konto', team: 'Konto' },
   home: { greeting: 'Miło Cię widzieć, %{name}', eyebrow: 'Zarządzanie kluczami', title: 'Każdy klucz pod kontrolą.', description: 'Dostępność, wypożyczenia i aktywność w jednym miejscu.', summaryCabinets: 'Szafki', summaryAvailable: 'Dostępne', summaryOverdue: 'Po terminie', viewAll: 'Pokaż wszystko', startScan: 'Połącz szafkę', quickActionsTitle: 'Szybkie działania', loanDue: '%{cabinet} · zwrot %{date}' },

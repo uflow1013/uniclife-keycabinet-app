@@ -126,6 +126,10 @@
     },
     "extra": {
       "router": {},
+      "androidApkUpdates": {
+        "repository": "uflow1013/uniclife-keycabinet-app",
+        "downloadPage": "https://uflow1013.github.io/uniclife-keycabinet-app/android/"
+      },
       "eas": {
         "projectId": "aa160265-87d7-4d13-8ea8-c13bc69b6f26"
       }
