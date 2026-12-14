@@ -1,6 +1,13 @@
 import { createTranslation, defineAccountTranslation } from './create';
 
 export const nl = createTranslation({
+  androidUpdate: {
+    title: 'Nieuwe versie beschikbaar',
+    message: 'Download versie %{version} via de officiële pagina en installeer deze als update voor je huidige app.',
+    download: 'Downloadpagina openen',
+    later: 'Later',
+    openFailed: 'De downloadpagina kon niet worden geopend. Probeer het opnieuw.',
+  },
   common: { online: 'Online', offline: 'Offline', maintenance: 'Onderhoud', loading: 'Laden…', cancel: 'Annuleren', confirm: 'Bevestigen', done: 'Gereed', save: 'Opslaan', demoDataOnly: 'Lokale werkruimte', demoBadge: 'Voorbeeld' },
   navigation: { home: 'Home', cabinets: 'Kasten', scan: 'Scannen', activity: 'Activiteit', account: 'Account', team: 'Account' },
   home: { greeting: 'Goed u te zien, %{name}', eyebrow: 'Sleutelbeheer', title: 'Elke sleutel verantwoord.', description: 'Bekijk beschikbaarheid, leningen en activiteit op één plek.', summaryCabinets: 'Kasten', summaryAvailable: 'Beschikbaar', summaryOverdue: 'Te laat', viewAll: 'Alles bekijken', startScan: 'Kast verbinden', quickActionsTitle: 'Snelle acties', loanDue: '%{cabinet} · uiterlijk %{date}' },
