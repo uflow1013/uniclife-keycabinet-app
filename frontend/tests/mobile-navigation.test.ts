@@ -337,7 +337,7 @@ describe('simplified mobile navigation architecture', () => {
     expect(scan).toContain('ImagePicker.launchImageLibraryAsync');
     expect(scan).toContain("scanFromURLAsync(imageUri, ['qr'])");
     expect(scan).toContain("t('scan.chooseQrImage')");
-    expect(scan).toContain('getScanModeMismatch(mode, code)');
+    expect(scan).toContain('getScanModeMismatch(mode, normalizedCode)');
     expect(scan).toContain("t('scan.productQrInJoinDescription')");
     expect(scan).toContain("t('scan.joinQrInInitializeDescription')");
     expect(scan).toContain("? t('scan.initializeAlignCode')");
