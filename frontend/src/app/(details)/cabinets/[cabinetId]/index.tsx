@@ -121,8 +121,6 @@ export default function CabinetDetailRoute() {
             subtitle={cabinet.location}
             title={cabinet.name}
           />
-
-          {app.isOffline ? <Notice description={t(trKey('cabinet.offlineDescription'))} title={t(trKey('cabinet.offlineTitle'))} tone="warning" /> : null}
           {app.sessionExpired ? <Notice description={t(trKey('cabinet.sessionExpiredDescription'))} title={t(trKey('cabinet.sessionExpiredTitle'))} tone="danger" /> : null}
 
           <SegmentControl items={segments} onChange={setSegment} value={segment} />

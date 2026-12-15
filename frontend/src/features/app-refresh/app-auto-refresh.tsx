@@ -17,7 +17,7 @@ function isAppActive(): boolean {
 
 export function AppAutoRefresh() {
   const { actions, state } = useApp();
-  const authenticated = state.sessionStatus === 'authenticated';
+  const syncEnabled = state.sessionStatus === 'authenticated' && !state.offlineMode;
   const cabinetVersions = useRef(new Map<string, number>());
 
   useEffect(() => {
@@ -27,7 +27,7 @@ export function AppAutoRefresh() {
   }, [state.cabinets]);
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!syncEnabled) return;
 
     let active = isAppActive();
     let changeRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -140,7 +140,7 @@ export function AppAutoRefresh() {
       socket?.close(1000, 'app-disposed');
       socket = null;
     };
-  }, [actions, authenticated]);
+  }, [actions, syncEnabled]);
 
   return null;
 }

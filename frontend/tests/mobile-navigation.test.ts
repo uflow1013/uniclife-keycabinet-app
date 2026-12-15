@@ -121,14 +121,26 @@ describe('simplified mobile navigation architecture', () => {
     expect(home).toContain('contentContainerStyle={{ flexGrow: 1 }}');
   });
 
-  it('shows auto-login progress and an App Bar retry while offline', () => {
+  it('goes from native splash to the destination and shows refresh progress only on Home', () => {
     const rootLayout = source('src/app/_layout.tsx');
+    const entry = source('src/app/index.tsx');
     const home = source('src/app/(tabs)/index.tsx');
+    const cabinet = source('src/app/(details)/cabinets/[cabinetId]/index.tsx');
+    const borrowedKeys = source('src/features/cabinet-prototype/components/borrowed-keys-screen.tsx');
 
-    expect(rootLayout).toContain("t('auth.signIn.signingIn')");
-    expect(home).toContain('testID="home-offline-retry"');
-    expect(home).toContain('await actions.refresh()');
-    expect(home).toContain("t('common.offline')");
+    expect(rootLayout).toContain('SplashScreen.preventAutoHideAsync()');
+    expect(rootLayout).toContain('if (state.hydrated && !isEntryRoute) SplashScreen.hide()');
+    expect(rootLayout).not.toContain('ActivityIndicator');
+    expect(rootLayout).not.toContain("auth.signIn.signingIn");
+    expect(entry).not.toContain('onboarding.loadingTitle');
+    expect(home).toContain('<OfflineModeBadge />');
+    expect(home).toContain('state.workspaceRefreshing && !state.offlineMode');
+    expect(home).toContain('accessibilityRole="progressbar"');
+    expect(home).toContain('<OfflineSyncBanner />');
+    expect(cabinet).not.toContain('OfflineModeBadge');
+    expect(cabinet).not.toContain('OfflineSyncBanner');
+    expect(borrowedKeys).not.toContain('OfflineModeBadge');
+    expect(borrowedKeys).not.toContain('OfflineSyncBanner');
   });
 
   it('keeps authenticated workspace data fresh through realtime events and lifecycle recovery', () => {
@@ -337,7 +349,7 @@ describe('simplified mobile navigation architecture', () => {
     expect(scan).toContain('ImagePicker.launchImageLibraryAsync');
     expect(scan).toContain("scanFromURLAsync(imageUri, ['qr'])");
     expect(scan).toContain("t('scan.chooseQrImage')");
-    expect(scan).toContain('getScanModeMismatch(mode, code)');
+    expect(scan).toContain('getScanModeMismatch(mode, normalizedCode)');
     expect(scan).toContain("t('scan.productQrInJoinDescription')");
     expect(scan).toContain("t('scan.joinQrInInitializeDescription')");
     expect(scan).toContain("? t('scan.initializeAlignCode')");

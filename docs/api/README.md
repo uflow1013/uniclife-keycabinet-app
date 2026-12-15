@@ -277,9 +277,11 @@ SKU 在创建时转为大写，创建后没有修改或删除接口；产品二�
 | DELETE | `/cabinets/:cabinetId` | 超级管理员永久删除箱子、全部绑定、邀请、槽位、钥匙、借用、事件和旧箱子审计 |
 | DELETE | `/cabinets/:cabinetId/keys` | 仅超级管理员可永久删除柜内全部钥匙资料；有效借用标记为 cancelled，并保留历史引用和事件 |
 | POST | `/cabinets/:cabinetId/keys` | 在空槽位创建钥匙 |
+| GET | `/cabinets/:cabinetId/keys/creation-result?requestId=...` | 查询本人已创建钥匙的正式 ID |
 | PATCH | `/keys/:keyId` | 更新钥匙名称或备注 |
 | DELETE | `/keys/:keyId` | 删除单把钥匙；存在有效借用时拒绝 |
 | POST | `/keys/:keyId/checkout` | 领取钥匙并创建有效借用和事件 |
+| GET | `/cabinets/:cabinetId/loans/checkout-result?requestId=...` | 查询本人已提交领取操作的钥匙和借用 ID |
 | POST | `/keys/:keyId/return` | 归还钥匙并关闭有效借用 |
 
 产品初始化码格式为 `uniclife://cabinet/v1/init/<SKU>/<PRODUCT_CODE>`。同一 SKU 使用同一个可批量印刷的码；每次用户重新扫码会生成新的 `requestId` 并创建独立柜体。同一扫码会话的网络重试必须复用 `requestId`，避免超时重试创建重复柜体。
@@ -300,7 +302,14 @@ SKU 在创建时转为大写，创建后没有修改或删除接口；产品二�
 }
 ```
 
-领取和归还必须携带 8–128 字符的 `requestId`；其他写请求也建议携带。服务端按“操作者 + 操作类型 + requestId”保存 24 小时幂等结果，重复请求返回首次响应。
+领取和归还必须携带 8–128 字符的 `requestId`，其他写请求也建议携带。服务端按“操作者 + 操作类型 + requestId”保存幂等响应。钥匙创建、领取和归还的成功响应在 24 小时后仍可重放，供长时间离线的客户端重试。其他写操作维持 24 小时的幂等期限。这三种操作的重试仍须具有柜体成员权限，使用同一个编号操作不同槽位、钥匙或指定借用会返回 409 `REQUEST_ID_CONFLICT`。
+
+离线客户端漏收写请求响应时，可用原请求的 `requestId` 查询。调用者须登录并仍为 URL 中柜体的有效成员，且只能查看本人的对应操作。查询也会使用超出 24 小时但仍保留的幂等结果。服务端会核对钥匙和借用的柜体归属，查询本身没有写入。
+
+- `GET /api/v1/cabinets/cabinet-example/keys/creation-result?requestId=add-key-018f4a73` 成功时返回 `{ "code": "OK", "message": "ok", "data": { "keyId": "key-example" } }`。
+- `GET /api/v1/cabinets/cabinet-example/loans/checkout-result?requestId=checkout-018f4a73` 成功时返回 `{ "code": "OK", "message": "ok", "data": { "keyId": "key-example", "loanId": "loan-example" } }`。借用已经归还时仍可查询。
+
+未登录返回 401 `SESSION_REQUIRED` 或 `SESSION_EXPIRED`，非有效成员返回 403 `MEMBERSHIP_REQUIRED`，参数无效返回 400 `VALIDATION_ERROR`。缺少可验证结果时，创建查询返回 404 `KEY_CREATION_RESULT_NOT_FOUND`，领取查询返回 404 `LOAN_CHECKOUT_RESULT_NOT_FOUND`。
 
 领取示例：
 
@@ -313,6 +322,19 @@ SKU 在创建时转为大写，创建后没有修改或删除接口；产品二�
   "requestId": "checkout-018f4a73"
 }
 ```
+
+归还请求可带 `loanId`，离线同步时应传入原借用记录的正式 ID。
+
+```json
+{
+  "loanId": "loan-example",
+  "returnedAt": "2026-08-22T09:30:00.000Z",
+  "expectedVersion": 4,
+  "requestId": "return-018f4a73"
+}
+```
+
+归还请求须由该钥匙所在柜体的有效成员发起。带 `loanId` 时，指定记录不存在、不属于这把钥匙或已取消会返回 409 `ACTIVE_LOAN_NOT_FOUND`。指定记录已归还且当前请求没有可重用的幂等响应时，返回原归还事件和当前钥匙、柜体版本，后续借用不受影响。已有归还请求的 `requestId` 被用于另一把钥匙或不同借用时返回 409 `REQUEST_ID_CONFLICT`。旧客户端省略 `loanId` 时按当前有效借用处理。成功响应的 `data` 保持 `{ key, event, cabinetVersion }`。
 
 ## 借用与活动查询
 
@@ -367,7 +389,8 @@ SKU 在创建时转为大写，创建后没有修改或删除接口；产品二�
 - `SUPER_ADMIN_REQUIRED`、`SUPER_ADMIN_PROTECTED`、`SUPER_ADMIN_TRANSFER_REQUIRED`、`SUPER_ADMIN_TRANSFER_TARGET_INVALID`
 - `SLOT_NOT_FOUND`、`SLOT_OCCUPIED`
 - `KEY_NOT_FOUND`、`KEY_NOT_AVAILABLE`、`KEY_NOT_BORROWED`
+- `KEY_CREATION_RESULT_NOT_FOUND`、`LOAN_CHECKOUT_RESULT_NOT_FOUND`
 - `ACTIVE_LOAN_NOT_FOUND`、`ACTIVE_LOANS_BLOCK_CLEAR`
-- `EXPECTED_RETURN_INVALID`、`VERSION_CONFLICT`、`REQUEST_IN_PROGRESS`
+- `EXPECTED_RETURN_INVALID`、`VERSION_CONFLICT`、`REQUEST_IN_PROGRESS`、`REQUEST_ID_CONFLICT`
 
 请求/响应的稳定字段和校验 schema 定义在 `shared/src`；字段变化必须先改共享契约，再同步前端适配器和本文档。

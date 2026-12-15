@@ -10,10 +10,10 @@ const OFFLINE_RETRY_INTERVAL_MS = 5_000;
 // Also retry while offline so dismissing that prompt can recover an earlier request.
 export function NetworkRecovery() {
   const { actions, state } = useApp();
-  const { hydrated, online, sessionStatus } = state;
+  const { hydrated, online, offlineMode, offlineRetryPending, sessionStatus } = state;
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || offlineMode) return;
     let disposed = false;
     let recovering = false;
     const recover = async () => {
@@ -31,12 +31,29 @@ export function NetworkRecovery() {
     };
 
     const networkSubscription = addNetworkStateListener((network) => {
-      if (network.isConnected && network.isInternetReachable !== false) void recover();
+      if (disposed) return;
+      const connected = Boolean(network.isConnected && network.isInternetReachable !== false);
+      if (!connected) {
+        if (online && typeof actions.setOnline === 'function') {
+          void actions.setOnline({ online: false }).catch(() => undefined);
+        }
+        return;
+      }
+      if (!online) {
+        if (typeof actions.setOnline === 'function') {
+          void actions.setOnline({ online: true }).catch(() => undefined);
+        } else {
+          void recover();
+        }
+        return;
+      }
+      void recover();
     });
     const appSubscription = AppState.addEventListener('change', (next) => {
       if (next === 'active' && !online) void recover();
     });
-    const timer = !online ? setInterval(() => void recover(), OFFLINE_RETRY_INTERVAL_MS) : undefined;
+    const shouldRetry = !online || offlineRetryPending;
+    const timer = shouldRetry ? setInterval(() => void recover(), OFFLINE_RETRY_INTERVAL_MS) : undefined;
 
     return () => {
       disposed = true;
@@ -44,7 +61,7 @@ export function NetworkRecovery() {
       appSubscription.remove();
       if (timer) clearInterval(timer);
     };
-  }, [actions, hydrated, online, sessionStatus]);
+  }, [actions, hydrated, online, offlineMode, offlineRetryPending, sessionStatus]);
 
   return null;
 }
