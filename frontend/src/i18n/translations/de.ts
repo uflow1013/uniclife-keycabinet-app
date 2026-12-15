@@ -308,7 +308,7 @@ export const de = createTranslation({
     notFoundDescription: 'Dieser Schrank ist mit dem aktuellen Konto nicht verbunden.',
     backToList: 'Zurück zu den Schränken',
     offlineTitle: 'Sie sind offline',
-    offlineDescription: 'Stellen Sie eine Verbindung her, um Änderungen vorzunehmen.',
+    offlineDescription: 'Für diese Aktion ist eine Internetverbindung erforderlich.',
     sessionExpiredTitle: 'Sitzung abgelaufen',
     sessionExpiredDescription: 'Melden Sie sich erneut an, um geschützte Schrankaktionen auszuführen.',
     productTitle: 'Produktinformationen',

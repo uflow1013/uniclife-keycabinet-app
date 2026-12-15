@@ -17,7 +17,7 @@ function isAppActive(): boolean {
 
 export function AppAutoRefresh() {
   const { actions, state } = useApp();
-  const syncEnabled = state.sessionStatus === 'authenticated' && !state.offlineMode;
+  const syncEnabled = state.sessionStatus === 'authenticated' && state.online && !state.offlineMode;
   const cabinetVersions = useRef(new Map<string, number>());
 
   useEffect(() => {
@@ -97,6 +97,7 @@ export function AppAutoRefresh() {
       const nextSocket = createRealtimeWebSocket(token);
       socket = nextSocket;
       nextSocket.onopen = () => {
+        if (disposed || !active || socket !== nextSocket) return;
         reconnectAttempt = 0;
         if (connectionNeedsCatchup) {
           connectionNeedsCatchup = false;
@@ -118,8 +119,10 @@ export function AppAutoRefresh() {
       };
       nextSocket.onerror = () => undefined;
       nextSocket.onclose = (event) => {
-        if (socket === nextSocket) socket = null;
-        if (active) connectionNeedsCatchup = true;
+        if (disposed || socket !== nextSocket) return;
+        socket = null;
+        if (!active) return;
+        connectionNeedsCatchup = true;
         if (event.code === 4001) refreshQuietly();
         scheduleReconnect();
       };

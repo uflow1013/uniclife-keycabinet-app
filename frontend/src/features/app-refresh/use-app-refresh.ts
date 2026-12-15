@@ -9,16 +9,17 @@ import { useTranslation } from '@/i18n';
 const FOCUS_REFRESH_STALE_AFTER_MS = 60_000;
 
 export function useAppRefresh() {
-  const { actions } = useApp();
+  const { actions, state: { online, offlineMode } } = useApp();
   const { toast } = useToast();
   const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
   const refreshInFlight = useRef(false);
 
   useFocusEffect(useCallback(() => {
+    if (!online || offlineMode) return;
     void actions.refreshIfStale({ staleAfterMs: FOCUS_REFRESH_STALE_AFTER_MS })
       .catch(() => undefined);
-  }, [actions]));
+  }, [actions, offlineMode, online]));
 
   const onRefresh = useCallback(async () => {
     if (refreshInFlight.current) return;

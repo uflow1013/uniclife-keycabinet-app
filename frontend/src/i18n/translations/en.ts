@@ -76,7 +76,7 @@ export const en = {
     listTitle: 'Key cabinets', listSubtitle: 'Connected products and current status', scanToAdd: 'Scan to add', searchPlaceholder: 'Search cabinets', resultCount: '%{count} cabinets',
     emptyTitle: 'No cabinets yet', emptyDescription: 'Scan a product QR to initialize one, or an invitation QR to join one.', noSearchTitle: 'No matching cabinet', noSearchDescription: 'Try another cabinet, model, SKU, or location.', bindFirst: 'Connect your first cabinet',
     loadingTitle: 'Loading cabinets', loadingDescription: 'Preparing cabinets and activity…', notFoundTitle: 'Cabinet not found', notFoundDescription: 'This cabinet is not connected to the active account.', backToList: 'Back to cabinets',
-    offlineTitle: 'You are offline', offlineDescription: 'Reconnect to make changes.', sessionExpiredTitle: 'Session expired', sessionExpiredDescription: 'Sign in again to resume protected cabinet actions.',
+    offlineTitle: 'You are offline', offlineDescription: 'This action requires an internet connection.', sessionExpiredTitle: 'Session expired', sessionExpiredDescription: 'Sign in again to resume protected cabinet actions.',
     productTitle: 'Product information', productDescription: 'Model, finish, capacity, and manual.', sku: 'SKU', model: 'Model', color: 'Finish', capacity: 'Capacity', capacityValue: '%{count} slots', timezone: 'Cabinet timezone', lastSynced: 'Last synced %{time}', openManual: 'Open manual', yourRole: 'Your role',
     syncNoticeTitle: 'Shared cabinet', syncNoticeDescription: 'Changes are visible to every bound account.', syncedDemo: 'Up to date', notifications: 'All members are notified of changes.',
     available: 'Available', checkedOut: 'Checked out', overdue: 'Overdue',

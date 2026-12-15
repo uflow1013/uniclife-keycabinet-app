@@ -28,7 +28,7 @@ export default function CheckOutKeyRoute() {
   const app = usePrototypeApp();
   const cabinet = app.cabinets.find((candidate) => candidate.id === cabinetId);
   const key = app.keys.find((candidate) => candidate.id === keyId && candidate.cabinetId === cabinetId);
-  const offlineActionsBlocked = app.isOffline && !app.offlineWritableCabinetIds.includes(cabinetId);
+  const offlineActionsBlocked = app.isOffline && !app.offlineKeyWorkCabinetIds.includes(cabinetId);
   const defaultCheckedOutAt = useMemo(() => {
     const now = new Date();
     now.setSeconds(0, 0);

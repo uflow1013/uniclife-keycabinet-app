@@ -22,7 +22,7 @@ export default function AddKeyRoute() {
   const app = usePrototypeApp();
   const cabinet = app.cabinets.find((candidate) => candidate.id === cabinetId);
   const slot = app.slots.find((candidate) => candidate.id === slotId && candidate.cabinetId === cabinetId);
-  const offlineActionsBlocked = app.isOffline && !app.offlineWritableCabinetIds.includes(cabinetId);
+  const offlineActionsBlocked = app.isOffline && !app.offlineKeyWorkCabinetIds.includes(cabinetId);
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [nameError, setNameError] = useState<string>();

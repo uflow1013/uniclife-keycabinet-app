@@ -74,7 +74,7 @@ export function BorrowedKeysScreen() {
     return keys.length ? [{ cabinet, title: cabinet.name, data: keys }] : [];
   }), [app.cabinets, filteredKeys]);
   const hasBlockedReturns = !app.isLoading && app.isOffline &&
-    sections.some(({ cabinet }) => !app.offlineWritableCabinetIds.includes(cabinet.id));
+    sections.some(({ cabinet }) => !app.offlineKeyWorkCabinetIds.includes(cabinet.id));
   const selectedCabinet = app.cabinets.find((cabinet) => cabinet.id === cabinetId);
   const timeLabel = time === 'custom'
     ? t(trKey('borrowed.time.customValue'), {
@@ -189,7 +189,7 @@ export function BorrowedKeysScreen() {
             <View className="px-screen pb-2">
               <BorrowedKeyCard
                 appOffline={app.isOffline}
-                offlineWriteAllowed={app.offlineWritableCabinetIds.includes(item.cabinetId)}
+                offlineWriteAllowed={app.offlineKeyWorkCabinetIds.includes(item.cabinetId)}
                 busy={busyKeyId === item.id}
                 item={item}
                 onReturn={() => void returnKey(item)}
