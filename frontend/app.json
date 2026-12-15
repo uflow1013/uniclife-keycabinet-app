@@ -2,7 +2,7 @@
   "expo": {
     "name": "UnicLife",
     "slug": "keycabinet-app",
-    "version": "1.1.1",
+    "version": "1.1.2",
     "runtimeVersion": {
       "policy": "appVersion"
     },

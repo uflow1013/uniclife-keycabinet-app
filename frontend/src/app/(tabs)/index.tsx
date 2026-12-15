@@ -247,9 +247,9 @@ export default function HomeRoute() {
                   <AppIcon name="key" size={27} tone="warning" />
                 </View>
                 <View className="min-w-0 flex-1 gap-0.5">
-                  <View className="flex-row items-baseline gap-2">
+                  <View className="flex-row flex-wrap items-baseline gap-x-2">
                     <AppText variant="metric" tone="foreground">{borrowedKeys.length}</AppText>
-                    <AppText className="flex-1" variant="label" tone="foreground">{t('home.borrowedCountLabel')}</AppText>
+                    <AppText className="max-w-full" variant="label" tone="foreground">{t('home.borrowedCountLabel')}</AppText>
                   </View>
                   <AppText variant="caption" tone={overdueCount ? 'danger' : 'muted'}>{t('home.overdueCountLabel', { count: overdueCount })}</AppText>
                 </View>
