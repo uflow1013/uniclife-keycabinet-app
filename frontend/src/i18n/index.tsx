@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getLocales, useLocales } from 'expo-localization';
 import { I18n } from 'i18n-js';
-import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { de } from './translations/de';
 import { en, TranslationKey } from './translations/en';
@@ -80,15 +80,22 @@ export function I18nProvider({ children }: PropsWithChildren) {
   const deviceLocale = useLocales()[0];
   const systemLocale = resolveLocale(deviceLocale?.languageTag, deviceLocale?.languageCode);
   const [preference, setPreference] = useState<LocalePreference>('system');
+  const hasSelectedPreference = useRef(false);
 
   useEffect(() => {
+    let mounted = true;
     void AsyncStorage.getItem(localeStorageKey).then((stored) => {
-      if (stored === 'system' || supportedLocales.includes(stored as SupportedLocale)) setPreference(stored as LocalePreference);
+      if (!mounted || hasSelectedPreference.current) return;
+      if (stored === 'system' || supportedLocales.includes(stored as SupportedLocale)) {
+        setPreference(stored as LocalePreference);
+      }
     }).catch(() => undefined);
+    return () => { mounted = false; };
   }, []);
 
   const locale = preference === 'system' ? systemLocale : preference;
   const setLocalePreference = useCallback(async (next: LocalePreference) => {
+    hasSelectedPreference.current = true;
     setPreference(next);
     try { await AsyncStorage.setItem(localeStorageKey, next); } catch { /* Keep the in-memory choice when storage is unavailable. */ }
   }, []);
