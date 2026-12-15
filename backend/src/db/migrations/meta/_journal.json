@@ -71,6 +71,13 @@
       "when": 1789957439986,
       "tag": "0009_persistent_mobile_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797292800000,
+      "tag": "0010_normalize_persistent_session_expiry",
+      "breakpoints": true
     }
   ]
 }

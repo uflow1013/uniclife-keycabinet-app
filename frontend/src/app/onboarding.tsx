@@ -18,7 +18,7 @@ const importGuideRoute = '/(details)/workspace-import-guide' as Href;
 
 export default function OnboardingRoute() {
   const { t } = useTranslation();
-  const { actions, currentUser, hydrated } = useAuthActions();
+  const { actions, currentUser } = useAuthActions();
   const params = useLocalSearchParams<{ preview?: string | string[] }>();
   const [requestError, setRequestError] = useState('');
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -44,20 +44,6 @@ export default function OnboardingRoute() {
     } finally {
       setIsSigningOut(false);
     }
-  }
-
-  if (!hydrated) {
-    return (
-      <StandaloneAuthScreen
-        description={t('onboarding.loadingDescription')}
-        title={t('onboarding.loadingTitle')}>
-        <View className="gap-3">
-          <View className="h-20 rounded-card bg-brand-soft" />
-          <View className="h-20 rounded-card bg-brand-soft opacity-70" />
-          <View className="h-20 rounded-card bg-brand-soft opacity-40" />
-        </View>
-      </StandaloneAuthScreen>
-    );
   }
 
   if (!currentUser) {

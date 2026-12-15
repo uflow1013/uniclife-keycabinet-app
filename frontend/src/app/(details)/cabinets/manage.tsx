@@ -12,7 +12,6 @@ import { Pill } from '@/components/ui/pill';
 import { ProductImage } from '@/components/ui/product-image';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import {
-  Notice,
   ScreenHeader,
   StatePanel,
 } from '@/features/cabinet-prototype/components/prototype-ui';
@@ -100,12 +99,8 @@ export default function CabinetManagementRoute() {
         contentInsetAdjustmentBehavior="automatic"
         refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}>
-        {!state.online ? (
-          <Notice
-            description={t('cabinetManagement.offlineDescription')}
-            title={t('cabinetManagement.offlineTitle')}
-            tone="warning"
-          />
+        {!state.online && cabinets.length ? (
+          <AppText variant="caption" tone="muted">{t('cabinetManagement.offlineDescription')}</AppText>
         ) : null}
 
         {cabinets.length ? cabinets.map((cabinet) => {

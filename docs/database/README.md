@@ -7,7 +7,7 @@
 | 表 | 用途 | 关键约束/索引 |
 | --- | --- | --- |
 | `users` | 账户、密码哈希、语言、登录统计和首页导航提示状态 | 小写邮箱唯一；登录次数非负；账户删除采用匿名化和软停用 |
-| `sessions` | 不透明会话 Token 摘要 | Token 摘要唯一；`expires_at=NULL` 表示持久移动会话；按用户和过期时间索引 |
+| `sessions` | 不透明会话 Token 摘要 | Token 摘要唯一，按用户和过期时间索引。`expires_at='infinity'` 表示持久移动会话 |
 | `push_tokens` | 手机系统通知的 Expo 推送令牌 | 令牌唯一；绑定用户和有效会话；按用户更新时间及会话索引 |
 | `password_reset_challenges` | 验证码尝试、短时重置 Token 和消费状态 | 重置 Token 摘要唯一；尝试次数非负 |
 | `consents` | 条款和隐私版本同意 | 用户 + 类型 + 政策版本唯一 |
@@ -56,7 +56,8 @@ pnpm db:seed:dev
 - `0006_rare_wither.sql` 新增客服会话枚举、`feedback_messages`、根记录会话状态与最后消息时间，并把每条既有反馈回填为一条用户首消息。回滚前必须先部署只读取旧发送记录的版本并备份客服消息；随后才能删除消息表和新列。直接回滚会永久丢失所有后续客服/用户回复，PostgreSQL 枚举应在确认无列依赖后再删除。
 - `0007_brave_gorilla_man.sql` 新增 `push_tokens`，把 Expo 推送令牌绑定到用户和登录会话。同一令牌唯一，退出当前会话会删除对应记录，发送时只读取未撤销且未到期或没有时间到期点的会话。回滚前先部署不再注册或发送系统推送的版本，再删除该表；回滚只会停止手机横幅和角标，不影响 App 内客服消息与已读记录。
 - `0008_flimsy_power_man.sql` 为 `product_skus` 新增资料版本、图片版本和更新时间，并新增独立的 `product_sku_images` 表。图片与常规产品查询分表，只有图片端点读取 `bytea`；Admin 上传的 WebP 最大 700 KiB，因此少量 SKU 不会给免费数据库造成运行时图片处理负担。回滚前必须先部署不再读取 `imagePath`、不再调用产品管理写接口的版本并备份产品图片；随后才能删除图片表和三个新列。删除图片表会永久丢失上传图片，但不会改变既有 SKU、产品二维码或柜体。
-- `0009_persistent_mobile_sessions.sql` 允许 `sessions.expires_at` 为空，并把迁移时仍有效且未撤销的既有会话转换为持久会话；已经过期的会话不会被恢复。回滚应先部署不再签发持久会话的版本，再为 `expires_at IS NULL` 的未撤销会话写入明确到期时间，最后恢复 `NOT NULL`；直接恢复约束会因空值失败。
+- `0009_persistent_mobile_sessions.sql` 放宽 `sessions.expires_at` 的空值约束，保留既有会话的到期时间和撤销状态。旧客户端继续按原有效期工作，已过期或撤销的会话不会恢复。
+- `0010_normalize_persistent_session_expiry.sql` 将早期测试版写入的空到期时间转换为 PostgreSQL 的 `infinity`。新客户端显式申请的持久会话也使用该数据库值，API 仍返回 `expiresAt: null`。旧服务端的 `expires_at > now()` 校验可识别这些会话，应用回滚时保留两次迁移。早期测试版已经覆盖的原到期时间需从迁移前备份取回。
 
 ## 开发种子
 

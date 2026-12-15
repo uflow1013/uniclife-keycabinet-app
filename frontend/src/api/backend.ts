@@ -14,7 +14,9 @@ import type {
   InitializeCabinetRequest,
   JoinCabinetRequest,
   Key,
+  KeyCreationResult,
   Loan,
+  LoanCheckoutResult,
   PushTokenRequest,
   RegisterRequest,
   ReturnKeyRequest,
@@ -28,6 +30,10 @@ import { callApi } from './client';
 
 type Session = { token: string; expiresAt: string | null };
 type AuthResult = { user: CurrentUserAccount; session: Session };
+type CabinetDetailResponse = Omit<CabinetDetail, 'activeLoans' | 'cabinet'> & {
+  activeLoans?: CabinetDetail['activeLoans'];
+  cabinet: Omit<Cabinet, 'version'> & { version?: Cabinet['version'] };
+};
 
 const persistentSession = process.env.EXPO_OS !== 'web';
 
@@ -111,7 +117,7 @@ export const backendApi = {
     ),
   listCabinets: (token: string) => callApi<CabinetSummary[]>('/cabinets', { token }),
   getCabinet: (token: string, cabinetId: string) =>
-    callApi<CabinetDetail>(`/cabinets/${encodeURIComponent(cabinetId)}`, { token }),
+    callApi<CabinetDetailResponse>(`/cabinets/${encodeURIComponent(cabinetId)}`, { token }),
   resolveCabinetQr: (token: string, code: string) =>
     callApi<CabinetQrResolution>(
       '/cabinets/resolve-qr',
@@ -185,6 +191,16 @@ export const backendApi = {
     `/cabinets/${encodeURIComponent(cabinetId)}/keys`,
     { ...json('POST', input), token },
   ),
+  getKeyCreationResult: (token: string, cabinetId: string, requestId: string) =>
+    callApi<KeyCreationResult>(
+      `/cabinets/${encodeURIComponent(cabinetId)}/keys/creation-result?requestId=${encodeURIComponent(requestId)}`,
+      { token },
+    ),
+  getCheckoutResult: (token: string, cabinetId: string, requestId: string) =>
+    callApi<LoanCheckoutResult>(
+      `/cabinets/${encodeURIComponent(cabinetId)}/loans/checkout-result?requestId=${encodeURIComponent(requestId)}`,
+      { token },
+    ),
   updateKey: (token: string, keyId: string, input: UpdateKeyRequest) =>
     callApi<{ key: Key; cabinetVersion: number }>(
       `/keys/${encodeURIComponent(keyId)}`,

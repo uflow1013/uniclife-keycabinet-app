@@ -36,13 +36,21 @@ export type {
 } from '@uniclife/shared';
 
 export type SessionStatus = 'anonymous' | 'authenticated' | 'expired';
+export type OfflineSyncStatus = 'idle' | 'syncing' | 'success' | 'conflict';
 
 export type AppState = {
   hydrated: boolean;
+  workspaceRefreshing: boolean;
   currentUserId: string | null;
   currentUser: CurrentUserAccount | null;
   sessionStatus: SessionStatus;
   online: boolean;
+  offlineMode: boolean;
+  offlineSyncStatus: OfflineSyncStatus;
+  offlineSnapshotAt: string | null;
+  offlinePendingCount: number;
+  offlineConflictCount: number;
+  offlineRetryPending: boolean;
   now: string;
   version: number;
   users: UserAccount[];
@@ -77,6 +85,9 @@ export type AppActions = {
   hydrate(): Promise<void>;
   refresh(): Promise<void>;
   refreshIfStale(input?: { staleAfterMs?: number }): Promise<void>;
+  setOfflineMode(input: { enabled: boolean }): Promise<void>;
+  retryOfflineConflicts(): Promise<void>;
+  discardOfflineConflicts(): Promise<void>;
   signIn(input: { email: string; password: string }): Promise<CurrentUserAccount>;
   register(input: RegisterRequest): Promise<CurrentUserAccount>;
   signOut(): Promise<void>;
@@ -143,7 +154,7 @@ export type AppActions = {
     } & WriteOptions,
   ): Promise<{ key: Key; event: CabinetEvent }>;
   returnKey(
-    input: { keyId: string; returnedAt?: string } & WriteOptions,
+    input: { keyId: string; loanId?: string; returnedAt?: string } & WriteOptions,
   ): Promise<{ key: Key; event: CabinetEvent }>;
   deleteCabinetKeys(
     input: { cabinetId: string } & WriteOptions,
