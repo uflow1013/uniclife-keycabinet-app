@@ -117,11 +117,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./src/assets/images/splash-icon.png",
+          "image": "./src/assets/images/keycabinet_app_logo.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#ffffff",
           "dark": {
+            "image": "./src/assets/images/keycabinet_app_logo.png",
             "backgroundColor": "#000000"
           }
         }
