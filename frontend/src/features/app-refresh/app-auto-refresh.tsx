@@ -30,16 +30,34 @@ export function AppAutoRefresh() {
     if (!syncEnabled) return;
 
     let active = isAppActive();
+    let changePending = false;
     let changeRefreshTimer: ReturnType<typeof setTimeout> | undefined;
     let connectionNeedsCatchup = true;
     let connecting = false;
     let disposed = false;
+    let refreshingChanges = false;
     let reconnectAttempt = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let socket: WebSocket | null = null;
 
     const refreshQuietly = (staleAfterMs = 0) => {
       void actions.refreshIfStale({ staleAfterMs }).catch(() => undefined);
+    };
+
+    const scheduleChangeRefresh = () => {
+      changePending = true;
+      if (changeRefreshTimer || refreshingChanges) return;
+      changeRefreshTimer = setTimeout(() => {
+        changeRefreshTimer = undefined;
+        if (disposed || !active) return;
+        changePending = false;
+        refreshingChanges = true;
+        // A realtime change may be newer than a workspace request already in flight.
+        void actions.refresh().catch(() => undefined).finally(() => {
+          refreshingChanges = false;
+          if (changePending && !disposed && active) scheduleChangeRefresh();
+        });
+      }, REALTIME_CHANGE_DEBOUNCE_MS);
     };
 
     const clearReconnectTimer = () => {
@@ -86,20 +104,17 @@ export function AppAutoRefresh() {
         }
       };
       nextSocket.onmessage = (message) => {
+        if (disposed || !active || socket !== nextSocket) return;
         const event = parseRealtimeEvent(message.data);
         if (!event) return;
         if (event.type === 'support.message_created') {
-          refreshQuietly();
+          scheduleChangeRefresh();
           return;
         }
         if (event.type !== 'workspace.changed') return;
         const currentVersion = cabinetVersions.current.get(event.cabinetId);
         if (currentVersion !== undefined && currentVersion >= event.cabinetVersion) return;
-        if (changeRefreshTimer) clearTimeout(changeRefreshTimer);
-        changeRefreshTimer = setTimeout(() => {
-          changeRefreshTimer = undefined;
-          refreshQuietly();
-        }, REALTIME_CHANGE_DEBOUNCE_MS);
+        scheduleChangeRefresh();
       };
       nextSocket.onerror = () => undefined;
       nextSocket.onclose = (event) => {
@@ -114,7 +129,8 @@ export function AppAutoRefresh() {
       if (nextState === 'active') {
         active = true;
         connectionNeedsCatchup = false;
-        refreshQuietly();
+        if (changePending) scheduleChangeRefresh();
+        else refreshQuietly();
         void connect();
       } else {
         active = false;
@@ -124,7 +140,7 @@ export function AppAutoRefresh() {
       }
     });
     const fallbackInterval = setInterval(() => {
-      if (active && socket?.readyState !== WebSocket.OPEN) {
+      if (active) {
         refreshQuietly(REALTIME_FALLBACK_REFRESH_INTERVAL_MS);
       }
     }, REALTIME_FALLBACK_REFRESH_INTERVAL_MS);

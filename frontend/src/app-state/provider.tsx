@@ -562,6 +562,14 @@ export function AppProvider({ children }: PropsWithChildren) {
     const details = detailResults.flatMap((result) =>
       result.status === 'fulfilled' ? [result.value] : [],
     );
+    const cabinets = summaries.map(({ cabinet }, index) => {
+      const result = detailResults[index];
+      const detailCabinet = result?.status === 'fulfilled' ? result.value.cabinet : undefined;
+      const version = detailCabinet?.version;
+      return detailCabinet?.id === cabinet.id && typeof version === 'number' && version >= cabinet.version
+        ? { ...detailCabinet, version }
+        : cabinet;
+    });
     const failedDetailCabinetIds = new Set(
       detailResults.flatMap((result, index) =>
         result.status === 'rejected' ? [summaries[index]!.cabinet.id] : [],
@@ -584,6 +592,17 @@ export function AppProvider({ children }: PropsWithChildren) {
       ...retainedMemberUsers,
     ];
     const currentCabinetIds = new Set(summaries.map(({ cabinet }) => cabinet.id));
+    const activeLoansByCabinet = new Map(details.flatMap(({ activeLoans, cabinet }) =>
+      Array.isArray(activeLoans) ? [[cabinet.id, activeLoans] as const] : [],
+    ));
+    const detailLoans = [...activeLoansByCabinet.values()].flat();
+    const fallbackLoans = (loansResult.status === 'fulfilled' ? loansResult.value.items : previous.loans)
+      .filter((loan) => currentCabinetIds.has(loan.cabinetId) &&
+        (loan.status !== 'active' || !activeLoansByCabinet.has(loan.cabinetId)));
+    // A confirmed return from the server takes precedence over an earlier active snapshot.
+    const loans = uniqueById(loansResult.status === 'fulfilled'
+      ? [...fallbackLoans, ...detailLoans]
+      : [...detailLoans, ...fallbackLoans]);
     const retainedQrs = previous.qrs;
 
     const refreshedAt = Date.now();
@@ -636,7 +655,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ]),
         skus: uniqueById(summaries.map(({ sku }) => sku)),
         qrs: retainedQrs,
-        cabinets: summaries.map(({ cabinet }) => cabinet),
+        cabinets,
         memberships: uniqueById(memberships),
         slots: uniqueById([
           ...details.flatMap((detail) => detail.slots),
@@ -646,9 +665,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           ...details.flatMap((detail) => detail.keys),
           ...previous.keys.filter((key) => failedDetailCabinetIds.has(key.cabinetId)),
         ]),
-        loans: loansResult.status === 'fulfilled'
-          ? loansResult.value.items
-          : previous.loans.filter((loan) => currentCabinetIds.has(loan.cabinetId)),
+        loans,
         events: eventsResult.status === 'fulfilled'
           ? eventsResult.value.items
           : previous.events.filter((event) => currentCabinetIds.has(event.cabinetId)),

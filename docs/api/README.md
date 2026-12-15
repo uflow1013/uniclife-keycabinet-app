@@ -34,6 +34,8 @@ Content-Type: application/json
 
 Zod 参数校验失败返回 HTTP 400 / `VALIDATION_ERROR`；无会话和会话过期返回 HTTP 401；无柜体成员权限返回 HTTP 403；资源冲突返回 HTTP 409。
 
+`GET /health` 是公开的数据库连通性检查。成功时返回 HTTP 200，`data` 包含 `service` 和 `status`。Render 提供有效的 40 位 Git 提交 SHA 时，`data.revision` 会一并返回，供部署核验。
+
 ## Auth 与账户
 
 | 方法 | 路径 | 说明 | 权限 |
@@ -42,7 +44,7 @@ Zod 参数校验失败返回 HTTP 400 / `VALIDATION_ERROR`；无会话和会话�
 | POST | `/auth/sign-in` | 邮箱密码登录并创建可撤销会话 | 公开 |
 | POST | `/auth/sign-out` | 撤销当前会话 | 登录 |
 | GET | `/auth/session` | 获取当前会话用户 | 登录 |
-| POST | `/auth/password-resets` | 创建六位验证码挑战；始终返回泛化结果，防止邮箱枚举 | 公开 |
+| POST | `/auth/password-resets` | 请求六位验证码，正常受理时统一返回 HTTP 202 | 公开 |
 | POST | `/auth/password-resets/verify` | 校验验证码并签发短时重置 Token | 公开 |
 | POST | `/auth/password-resets/complete` | 修改密码并撤销全部旧会话 | 公开 |
 | GET | `/users/me` | 当前账户资料 | 登录 |
@@ -86,7 +88,7 @@ Zod 参数校验失败返回 HTTP 400 / `VALIDATION_ERROR`；无会话和会话�
 }
 ```
 
-密码重置通过 `PasswordResetNotifier` 适配器发送验证码。当前默认适配器不会外发邮件；开发环境可显式设置 `AUTH_ALLOW_RESET_CODE_PREVIEW=true`，此时请求响应带 `previewCode`。生产环境强制禁止预览，接入真实邮件提供商前该流程不会向用户送达验证码。
+密码重置通过 `PasswordResetNotifier` 使用服务器配置的 SMTP 服务发送验证码。邮件服务未配置且验证码预览关闭时返回 HTTP 503 和 `PASSWORD_RESET_UNAVAILABLE`。邮件发送失败时，服务器使该挑战失效、记录审计并返回 HTTP 503 和 `PASSWORD_RESET_DELIVERY_FAILED`。开发环境可显式设置 `AUTH_ALLOW_RESET_CODE_PREVIEW=true`，已注册账户的受理响应会带 `previewCode`。生产环境强制禁止预览。
 
 ## 管理后台
 
@@ -380,6 +382,7 @@ SKU 在创建时转为大写，创建后没有修改或删除接口；产品二�
 - `SESSION_REQUIRED`、`SESSION_EXPIRED`
 - `EMAIL_ALREADY_REGISTERED`、`INVALID_CREDENTIALS`
 - `RESET_CHALLENGE_INVALID`、`RESET_CODE_INVALID`
+- `PASSWORD_RESET_UNAVAILABLE`、`PASSWORD_RESET_DELIVERY_FAILED`
 - `FEEDBACK_UNAVAILABLE`、`FEEDBACK_SEND_FAILED`
 - `PRODUCT_NOT_FOUND`、`PRODUCT_CAPACITY_LOCKED`、`PRODUCT_VERSION_CONFLICT`
 - `PRODUCT_IMAGE_SIZE_INVALID`、`PRODUCT_IMAGE_FORMAT_INVALID`、`PRODUCT_IMAGE_HASH_INVALID`、`PRODUCT_IMAGE_VERSION_NOT_FOUND`
