@@ -107,7 +107,7 @@ export default function KeyDetailRoute() {
   };
 
   const deleteKey = async () => {
-    if (key.activeLoan) {
+    if (key.status !== 'available') {
       await confirmation.present({
         title: t(trKey('key.deleteBlockedTitle')),
         description: t(trKey('key.deleteBlockedDescription')),
@@ -145,9 +145,9 @@ export default function KeyDetailRoute() {
     }
   };
 
-  const primaryAction = key.status === 'available' ? null : (
+  const primaryAction = key.activeLoan ? (
     <ActionButton disabled={busy || offlineActionsBlocked} icon="return" label={t(trKey('loan.returnAction'))} onPress={() => void returnKey()} />
-  );
+  ) : null;
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
@@ -179,7 +179,7 @@ export default function KeyDetailRoute() {
 
           <SectionCard>
             <SectionTitle title={t(trKey('key.detailsTitle'))} />
-            {key.activeLoan ? (
+            {key.status !== 'available' ? (
               <>
                 <DetailRow label={t(trKey('key.nameLabel'))} value={key.name} />
                 <DetailRow label={t(trKey('key.noteLabel'))} value={key.note.trim() || t(trKey('loan.notProvided'))} />

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { CabinetSummary, CurrentUserAccount } from '@uniclife/shared';
+import type { CabinetDetail, CabinetSummary, CurrentUserAccount, Key, Loan } from '@uniclife/shared';
 import { Pressable, Text } from 'react-native';
 
 import { ApiError } from '../src/api/client';
@@ -13,6 +13,8 @@ import {
   type OfflineWorkspaceSnapshot,
 } from '../src/api/offline-storage';
 import { AppProvider, useApp } from '../src/app-state/provider';
+import { usePrototypeApp } from '../src/features/cabinet-prototype/use-prototype-app';
+import { I18nProvider } from '../src/i18n';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -142,6 +144,74 @@ function cachedWorkspace(account = user): OfflineWorkspaceSnapshot {
     loans: [],
     events: [],
     feedbackThreads: [],
+  };
+}
+
+function cabinetSummary(id: string): CabinetSummary {
+  return {
+    cabinet: { ...cachedWorkspace().cabinets[0]!, id },
+    sku: {
+      id: 'sku-cached-test',
+      sku: 'ANDROID-24',
+      model: 'Android 24',
+      name: 'Android Cabinet',
+      color: 'Black',
+      capacity: 24,
+      description: '',
+      imageAsset: 'cabinet-bg5163-bk',
+    },
+    metrics: { capacity: 24, occupied: 0, available: 0, borrowed: 0, empty: 24, overdue: 0 },
+  };
+}
+
+function cabinetDetail(summary: CabinetSummary, keys: Key[]): Omit<CabinetDetail, 'activeLoans'> {
+  const cabinetId = summary.cabinet.id;
+  return {
+    ...summary,
+    slots: keys.map(({ slotId, id }, index) => ({
+      id: slotId,
+      cabinetId,
+      keyId: id,
+      position: index + 1,
+    })),
+    keys,
+    members: [{
+      user,
+      membership: {
+        id: `membership-${cabinetId}`,
+        cabinetId,
+        userId: user.id,
+        role: 'super_admin',
+        active: true,
+        joinedAt: user.createdAt,
+      },
+    }],
+  };
+}
+
+function workspaceKey(cabinetId: string, id: string, status: Key['status'] = 'borrowed'): Key {
+  return {
+    id,
+    cabinetId,
+    slotId: `slot-${id}`,
+    name: id,
+    note: '',
+    status,
+    createdAt: user.createdAt,
+    updatedAt: user.createdAt,
+  };
+}
+
+function workspaceLoan(key: Key, status: Loan['status'] = 'active'): Loan {
+  return {
+    id: `loan-${key.id}`,
+    cabinetId: key.cabinetId,
+    keyId: key.id,
+    status,
+    borrowerName: 'Test borrower',
+    operatorId: user.id,
+    checkedOutAt: user.createdAt,
+    checkoutEventId: `checkout-${key.id}`,
   };
 }
 
@@ -683,57 +753,74 @@ describe('persisted session recovery', () => {
   });
 
   it('keeps the account and cabinet summary visible when cabinet details fail to load', async () => {
-    const summary: CabinetSummary = {
-      cabinet: {
-        id: 'cabinet-partial-load',
-        skuId: 'sku-partial-load',
-        deviceUuid: '39d8fab3-fbf5-4d98-8f37-1033c790e657',
-        name: 'Android Cabinet',
-        location: '',
-        timeZone: 'Asia/Shanghai',
-        status: 'offline',
-        lastSyncedAt: '2026-09-10T08:00:00.000Z',
-        createdAt: '2026-09-10T08:00:00.000Z',
-        version: 1,
-      },
-      sku: {
-        id: 'sku-partial-load',
-        sku: 'ANDROID-24',
-        model: 'Android 24',
-        name: 'Android Cabinet',
-        color: 'Black',
-        capacity: 24,
-        description: '',
-        imageAsset: 'cabinet-bg5163-bk',
-      },
-      metrics: {
-        capacity: 24,
-        occupied: 0,
-        available: 0,
-        borrowed: 0,
-        empty: 24,
-        overdue: 0,
-      },
-    };
+    const summary = cabinetSummary('cabinet-partial-load');
     mockSession.mockResolvedValue({ user });
     mockListCabinets.mockResolvedValue([summary]);
     mockGetCabinet.mockRejectedValue(
       new ApiError(0, 'REQUEST_TIMEOUT', 'Request timed out'),
     );
 
-    const screen = await render(
-      <AppProvider>
-        <SessionStateProbe />
-      </AppProvider>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByTestId('session-state').props.children).toBe(
-        'true:authenticated:false',
-      );
-    });
-    expect(screen.getByTestId('cabinet-count').props.children).toBe(1);
+    const hook = await renderSession();
+    expect(hook.result.current.state.sessionStatus).toBe('authenticated');
+    expect(hook.result.current.state.online).toBe(false);
+    expect(hook.result.current.state.cabinets).toEqual([summary.cabinet]);
     expect(mockClearSessionToken).not.toHaveBeenCalled();
+  });
+
+  it('combines cabinet active loans with compatible history and preserves borrowed key status', async () => {
+    const modern = cabinetSummary('cabinet-current');
+    const empty = cabinetSummary('cabinet-returned');
+    const legacy = cabinetSummary('cabinet-legacy');
+    const currentCabinet = { ...modern.cabinet, name: 'Renamed in detail', version: 6 };
+    const staleCabinet = { ...empty.cabinet, name: 'Older name', version: 4 };
+    const legacyCabinet = { ...legacy.cabinet, name: 'Versionless name', version: undefined };
+    const detailKey = workspaceKey(modern.cabinet.id, 'detail-key');
+    const emptyKey = workspaceKey(empty.cabinet.id, 'empty-key', 'available');
+    const legacyKey = workspaceKey(legacy.cabinet.id, 'legacy-key');
+    const noLoanKey = workspaceKey(legacy.cabinet.id, 'legacy-key-without-loan');
+    const pastKey = workspaceKey(modern.cabinet.id, 'past-key', 'available');
+    const detailLoan = workspaceLoan(detailKey);
+    const staleLoan = workspaceLoan(emptyKey);
+    const legacyLoan = workspaceLoan(legacyKey);
+    const returnedLoan = workspaceLoan(pastKey, 'returned');
+
+    mockSession.mockResolvedValue({ user });
+    mockListCabinets.mockResolvedValue([modern, empty, legacy]);
+    mockGetCabinet
+      .mockResolvedValueOnce({
+        ...cabinetDetail(modern, [detailKey, pastKey]),
+        cabinet: currentCabinet,
+        activeLoans: [detailLoan],
+      })
+      .mockResolvedValueOnce({
+        ...cabinetDetail(empty, [emptyKey]),
+        cabinet: staleCabinet,
+        activeLoans: [],
+      })
+      .mockResolvedValueOnce({
+        ...cabinetDetail(legacy, [legacyKey, noLoanKey]),
+        cabinet: legacyCabinet,
+      });
+    mockListLoans.mockResolvedValue({ items: [staleLoan, legacyLoan, returnedLoan] });
+
+    const hook = await renderHook(() => ({
+      state: useApp().state,
+      app: usePrototypeApp(),
+    }), {
+      wrapper: ({ children }) => <I18nProvider><AppProvider>{children}</AppProvider></I18nProvider>,
+    });
+    await waitFor(() => expect(hook.result.current.state.online).toBe(true));
+    expect(hook.result.current.state.cabinets).toEqual([currentCabinet, empty.cabinet, legacy.cabinet]);
+    expect(hook.result.current.state.loans).toHaveLength(3);
+    expect(hook.result.current.state.loans).toEqual(
+      expect.arrayContaining([detailLoan, legacyLoan, returnedLoan]),
+    );
+    expect(hook.result.current.app.keys).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: detailKey.id, status: 'checkedOut', activeLoan: expect.objectContaining({ id: detailLoan.id }) }),
+      expect.objectContaining({ id: emptyKey.id, status: 'available', activeLoan: undefined }),
+      expect.objectContaining({ id: legacyKey.id, status: 'checkedOut', activeLoan: expect.objectContaining({ id: legacyLoan.id }) }),
+      expect.objectContaining({ id: noLoanKey.id, status: 'checkedOut', activeLoan: undefined }),
+    ]));
   });
 
   it('persists a selected avatar locally and never sends its URI to the backend', async () => {

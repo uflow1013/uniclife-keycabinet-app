@@ -22,7 +22,7 @@
 - `AUTH_SESSION_TTL_DAYS`：非持久会话（当前为 Web）的有效天数，范围 1–90；移动端会话由客户端显式请求持久化，不按天过期，但仍可主动撤销
 - `AUTH_RESET_TTL_MINUTES`：验证码和重置 Token 有效分钟数，范围 5–60
 - `AUTH_ALLOW_RESET_CODE_PREVIEW`：仅本地开发可设为 `true`；生产环境设为 `true` 会导致启动失败
-- `MAIL_SERVER`、`MAIL_PORT`：反馈邮件 SMTP 主机与端口
+- `MAIL_SERVER`、`MAIL_PORT`：反馈和密码重置邮件的 SMTP 主机与端口
 - `MAIL_USE_SSL`、`MAIL_USE_TLS`：SMTP 连接安全开关；465 端口通常使用 SSL，提交前以邮件服务商要求为准
 - `MAIL_USERNAME`、`MAIL_PASSWORD`：SMTP 登录账号与密码/应用专用密码；密码只能由本地忽略文件或 Render Secret 注入
 - `MAIL_SENDER_NAME`：邮件中显示的发件人名称；发件邮箱头和 SMTP `MAIL FROM` 会强制使用 `MAIL_USERNAME`，兼容要求发件地址与认证账号一致的企业邮箱
@@ -36,9 +36,9 @@
 - 生产：`NODE_ENV=production`，由 `pnpm --filter @uniclife/backend start` 自动设置；`DATABASE_URL`、`PORT` 等真实值由 Render 注入。
 
 除测试环境外，缺少 `DATABASE_URL` 时后端会拒绝启动，避免线上服务在未连接数据库的情况下误运行。
-生产环境缺少 `AUTH_TOKEN_PEPPER` 时同样拒绝启动。默认密码重置通知适配器不会发送邮件；发布前必须注入真实 `PasswordResetNotifier`，并确认邮件服务、退信处理、速率限制和数据驻留要求。
+生产环境缺少 `AUTH_TOKEN_PEPPER` 时同样拒绝启动。密码重置使用配置好的 SMTP 服务。发布验收应核实验证码邮件送达、退信处理、速率限制和数据驻留要求。
 
-反馈邮件只有在 `MAIL_SERVER`、`MAIL_USERNAME`、`MAIL_PASSWORD` 三项全部配置后启用；只配置其中一部分会导致启动配置校验失败。反馈正文和附件可能包含用户提交的数据，邮件服务商、邮箱存储与备份也必须满足下述生产数据驻留要求。不得把真实 SMTP 密码写入任何已跟踪文件。
+反馈邮件和密码重置邮件在 `MAIL_SERVER`、`MAIL_USERNAME`、`MAIL_PASSWORD` 三项全部配置后启用。只配置其中一部分会导致启动配置校验失败。反馈正文和附件可能包含用户提交的数据，邮件服务商、邮箱存储与备份也必须满足下述生产数据驻留要求。不得把真实 SMTP 密码写入任何已跟踪文件。
 
 ## 前端环境变量
 
@@ -101,7 +101,7 @@ Start Command:      pnpm --filter @uniclife/backend start
 Health Check Path:  /api/v1/health
 ```
 
-升级到付费 Web Service 后，应把 `db:migrate` 从 Build Command 移到 `preDeployCommand`，使迁移与构建职责分离。健康检查会执行轻量数据库查询，数据库不可用时不会返回成功。
+升级到付费 Web Service 后，应把 `db:migrate` 从 Build Command 移到 `preDeployCommand`，使迁移与构建职责分离。健康检查会执行轻量数据库查询，数据库不可用时不会返回成功。Render 自动注入有效的 `RENDER_GIT_COMMIT` 时，`GET /api/v1/health` 通过 `data.revision` 返回正在运行的提交 SHA。
 
 ### 首次部署步骤
 
