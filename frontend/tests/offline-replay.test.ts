@@ -141,11 +141,12 @@ function setup() {
     deleteCabinet: jest.fn(),
     getKeyCreationResult: jest.fn().mockResolvedValue({ keyId: serverKeyId }),
     getCheckoutResult: jest.fn().mockResolvedValue({ loanId: serverLoanId, keyId: serverKeyId }),
+    listKeyReturnEvents: jest.fn().mockResolvedValue({ items: [] }),
   } satisfies jest.Mocked<ReplayOptions['api']>;
   const persist = jest.fn<Promise<void>, [OfflineOperation[]]>().mockResolvedValue();
   const replay = (
     operations: OfflineOperation[],
-    options: Pick<ReplayOptions, 'legacyReturnLoanIds' | 'retryConflicts'> = {},
+    options: Pick<ReplayOptions, 'legacyReturnLoanIds' | 'retryConflicts' | 'shouldContinue'> = {},
   ) => replayOfflineOperations({ ...options, operations, api, token, persist });
 
   return { api, persist, replay };
@@ -260,6 +261,94 @@ describe('offline synchronization replay', () => {
       expectedVersion: 9,
     });
     expect(result.operations).toEqual([]);
+  });
+
+  it.each<[string, CabinetEvent[]]>([
+    ['no return', []],
+    ['an earlier return', [{ ...checkoutEvent, type: 'return', occurredAt: '2026-12-14T07:29:00.000Z' }]],
+    ['a return at the same time', [{ ...checkoutEvent, type: 'return' }]],
+  ])('rebases a checkout after a cabinet version conflict with %s for that key', async (_label, items) => {
+    const { api, replay } = setup();
+    const operation = checkoutKey(serverKeyId);
+    api.checkoutKey.mockRejectedValueOnce(
+      new ApiError(409, 'VERSION_CONFLICT', 'Version changed', { actualVersion: 9 }),
+    );
+    api.listKeyReturnEvents.mockResolvedValueOnce({ items });
+
+    const result = await replay([operation]);
+
+    expect(api.listKeyReturnEvents).toHaveBeenCalledWith(token, cabinetId, serverKeyId);
+    expect(api.checkoutKey).toHaveBeenNthCalledWith(2, token, serverKeyId, { ...operation.input, expectedVersion: 9 });
+    expect(result.operations).toEqual([]);
+  });
+
+  it('rebases a later checkout when the time field and the preceding return are in the same minute', async () => {
+    const { api, replay } = setup();
+    const operation = { ...checkoutKey(serverKeyId), createdAt: '2026-12-14T07:30:45.000Z' };
+    api.checkoutKey.mockRejectedValueOnce(
+      new ApiError(409, 'VERSION_CONFLICT', 'Version changed', { actualVersion: 9 }),
+    );
+    api.listKeyReturnEvents.mockResolvedValueOnce({
+      items: [{ ...checkoutEvent, type: 'return', occurredAt: '2026-12-14T07:30:30.000Z' }],
+    });
+
+    const result = await replay([operation]);
+
+    expect(result.operations).toEqual([]);
+    expect(api.checkoutKey).toHaveBeenNthCalledWith(2, token, serverKeyId, { ...operation.input, expectedVersion: 9 });
+  });
+
+  it('keeps a queued checkout conflicted if a return occurred after the queued loan began', async () => {
+    const { api, replay, persist } = setup();
+    const operation = checkoutKey(serverKeyId);
+    delete operation.input.checkedOutAt;
+    api.checkoutKey.mockRejectedValueOnce(
+      new ApiError(409, 'VERSION_CONFLICT', 'Version changed', { actualVersion: 9 }),
+    );
+    api.listKeyReturnEvents.mockResolvedValueOnce({
+      items: [{ ...checkoutEvent, type: 'return', occurredAt: '2026-12-14T07:35:00.000Z' }],
+    });
+
+    const result = await replay([operation]);
+
+    expect(api.checkoutKey).toHaveBeenCalledTimes(1);
+    expect(api.listKeyReturnEvents).toHaveBeenCalledWith(token, cabinetId, serverKeyId);
+    expect(result.operations).toEqual([{ ...operation, status: 'conflict', conflictCode: 'KEY_NOT_AVAILABLE' }]);
+    expect(persist).toHaveBeenCalledWith(result.operations);
+  });
+
+  it('does not resend a checkout if synchronization stops during the return lookup', async () => {
+    const { api, persist, replay } = setup();
+    const operation = checkoutKey(serverKeyId);
+    api.checkoutKey.mockRejectedValueOnce(
+      new ApiError(409, 'VERSION_CONFLICT', 'Version changed', { actualVersion: 9 }),
+    );
+    let running = true;
+    api.listKeyReturnEvents.mockImplementationOnce(async () => {
+      running = false;
+      return { items: [] };
+    });
+
+    const result = await replay([operation], { shouldContinue: () => running });
+
+    expect(api.checkoutKey).toHaveBeenCalledTimes(1);
+    expect(result.operations).toEqual([operation]);
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('keeps a checkout pending without resending when the return lookup loses connectivity', async () => {
+    const { api, replay } = setup();
+    const operation = checkoutKey(serverKeyId);
+    api.checkoutKey.mockRejectedValueOnce(
+      new ApiError(409, 'VERSION_CONFLICT', 'Version changed', { actualVersion: 9 }),
+    );
+    const error = new ApiError(0, 'OFFLINE', 'No connection');
+    api.listKeyReturnEvents.mockRejectedValueOnce(error);
+
+    const result = await replay([operation]);
+
+    expect(api.checkoutKey).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ operations: [operation], retryPending: true, retryError: error });
   });
 
   it('recovers the expected loan for an older return through its persisted checkout identity', async () => {

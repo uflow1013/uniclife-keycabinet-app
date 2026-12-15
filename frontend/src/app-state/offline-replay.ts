@@ -4,7 +4,7 @@ import type { OfflineOperation } from '@/api/offline-storage';
 
 type ReplayApi = Pick<typeof backendApi,
   'addKey' | 'updateKey' | 'deleteKey' | 'checkoutKey' | 'returnKey' | 'renameCabinet' |
-  'deleteCabinetKeys' | 'deleteCabinet' | 'getKeyCreationResult' | 'getCheckoutResult'
+  'deleteCabinetKeys' | 'deleteCabinet' | 'getKeyCreationResult' | 'getCheckoutResult' | 'listKeyReturnEvents'
 >;
 
 type ReplayOptions = {
@@ -168,6 +168,18 @@ export async function replayOfflineOperations({
         const version = isApiError(error) && error.code === 'VERSION_CONFLICT' ? error.details?.actualVersion : undefined;
         if (typeof version !== 'number' || !canRebase(operation)) throw error;
         if (!shouldContinue()) break;
+        if (operation.type === 'checkout') {
+          const { items: [latestReturn] } = await api.listKeyReturnEvents(token, operation.cabinetId, operation.keyId);
+          if (!shouldContinue()) break;
+          // The form rounds to minutes. A return earlier in that minute can precede the actual checkout.
+          const checkoutTime = Math.max(
+            Date.parse(operation.createdAt),
+            Date.parse(operation.input.checkedOutAt ?? operation.createdAt),
+          );
+          if (latestReturn && Date.parse(latestReturn.occurredAt) > checkoutTime) {
+            throw new ApiError(409, 'KEY_NOT_AVAILABLE', '钥匙在离线领取时间之后有归还记录');
+          }
+        }
         operation = { ...operation, baseCabinetVersion: version, input: { ...operation.input, expectedVersion: version } } as OfflineOperation;
         identity = await submit(operation, api, token);
       }

@@ -1,12 +1,14 @@
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { CabinetDetail, CabinetSummary, CurrentUserAccount, Key, Loan } from '@uniclife/shared';
+import type { CabinetDetail, CabinetEvent, CabinetSummary, CurrentUserAccount, Key, Loan } from '@uniclife/shared';
 import { Pressable, Text } from 'react-native';
 
 import { ApiError } from '../src/api/client';
 import {
   loadOfflineMode,
   loadOfflineOutbox,
+  loadOfflineServerWorkspaceSnapshot,
+  loadOfflineWorkspaceSnapshot,
   saveOfflineOutbox,
   saveOfflineWorkspaceSnapshot,
   type OfflineOperation,
@@ -55,6 +57,9 @@ const mockListLoans = jest.fn();
 const mockListEvents = jest.fn();
 const mockListFeedbackHistory = jest.fn();
 const mockRenameCabinet = jest.fn();
+const mockAddKey = jest.fn();
+const mockCheckoutKey = jest.fn();
+const mockReturnKey = jest.fn();
 const mockUpdateProfile = jest.fn();
 const mockLoadLocalProfileAvatar = jest.fn<Promise<string | undefined>, [string]>();
 const mockRemoveLocalProfileAvatar = jest.fn<Promise<void>, [string]>();
@@ -74,12 +79,15 @@ jest.mock('@/api/session-user-storage', () => ({
 
 jest.mock('@/api/backend', () => ({
   backendApi: {
+    addKey: (...args: unknown[]) => mockAddKey(...args),
+    checkoutKey: (...args: unknown[]) => mockCheckoutKey(...args),
     getCabinet: (...args: unknown[]) => mockGetCabinet(...args),
     listCabinets: (...args: unknown[]) => mockListCabinets(...args),
     listEvents: (...args: unknown[]) => mockListEvents(...args),
     listFeedbackHistory: (...args: unknown[]) => mockListFeedbackHistory(...args),
     listLoans: (...args: unknown[]) => mockListLoans(...args),
     renameCabinet: (...args: unknown[]) => mockRenameCabinet(...args),
+    returnKey: (...args: unknown[]) => mockReturnKey(...args),
     session: (...args: unknown[]) => mockSession(...args),
     signIn: (...args: unknown[]) => mockSignIn(...args),
     signOut: (...args: unknown[]) => mockSignOut(...args),
@@ -213,6 +221,35 @@ function workspaceLoan(key: Key, status: Loan['status'] = 'active'): Loan {
     checkedOutAt: user.createdAt,
     checkoutEventId: `checkout-${key.id}`,
   };
+}
+
+function mockSharedCabinet() {
+  const summary = cabinetSummary('cabinet-shared-test');
+  const cabinetId = summary.cabinet.id;
+  const availableKey = workspaceKey(cabinetId, 'shared-key-available', 'available');
+  const borrowedKey = workspaceKey(cabinetId, 'shared-key-borrowed');
+  const borrowedLoan = workspaceLoan(borrowedKey);
+  const emptySlot = { id: 'shared-empty-slot', cabinetId, keyId: null, position: 3 };
+  const existing = cabinetDetail(summary, [availableKey, borrowedKey]);
+  const member = { ...user, id: 'user-shared-test-member' };
+  const detail = {
+    ...existing,
+    slots: [...existing.slots, emptySlot],
+    members: [...existing.members, {
+      user: member,
+      membership: {
+        ...existing.members[0]!.membership,
+        id: 'shared-test-member',
+        userId: member.id,
+        role: 'admin' as const,
+      },
+    }],
+    activeLoans: [borrowedLoan],
+  };
+  mockSession.mockResolvedValue({ user });
+  mockListCabinets.mockResolvedValue([summary]);
+  mockGetCabinet.mockResolvedValue(detail);
+  return { cabinetId, availableKey, borrowedKey, borrowedLoan, emptySlot, detail };
 }
 
 function deferred<T>() {
@@ -663,6 +700,235 @@ describe('persisted session recovery', () => {
     await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
   });
 
+  it('queues shared key work after disconnect, pauses it in manual offline mode, and replays it on exit', async () => {
+    const { cabinetId, availableKey, borrowedKey, borrowedLoan, emptySlot, detail } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const addInput = { cabinetId, slotId: emptySlot.id, name: 'Queued shared key', requestId: 'shared-add' };
+    let queuedKeyId = '';
+    let queuedLoanId: string | undefined;
+    await act(async () => {
+      const { actions } = result.current;
+      await actions.setOnline({ online: false });
+      const key = await actions.addKey(addInput);
+      queuedKeyId = key.id;
+      const { event } = await actions.checkOutKey({ keyId: key.id, borrowerName: 'Test borrower', requestId: 'shared-checkout' });
+      queuedLoanId = event.relatedLoanId ?? undefined;
+      await actions.returnKey({ keyId: key.id, loanId: queuedLoanId, requestId: 'shared-return' });
+      await actions.setOfflineMode({ enabled: true });
+      await expect(actions.addKey({ ...addInput, requestId: 'blocked-add' })).rejects.toMatchObject({ code: 'OFFLINE' });
+      await expect(actions.checkOutKey({ keyId: availableKey.id, borrowerName: 'Blocked', requestId: 'blocked-checkout' }))
+        .rejects.toMatchObject({ code: 'OFFLINE' });
+      await expect(actions.returnKey({ keyId: borrowedKey.id, loanId: borrowedLoan.id, requestId: 'blocked-return' }))
+        .rejects.toMatchObject({ code: 'OFFLINE' });
+      await actions.refreshIfStale();
+    });
+    expect(result.current.state).toMatchObject({ online: false, offlineMode: true, offlinePendingCount: 3 });
+    expect(result.current.state.keys.find((key) => key.id === queuedKeyId)?.status).toBe('available');
+    expect(queuedKeyId).toBe('local-key-shared-add');
+    expect(queuedLoanId).toBe('local-loan-shared-checkout');
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([
+      expect.objectContaining({ type: 'add_key', id: 'shared-add', status: 'pending' }),
+      expect.objectContaining({ type: 'checkout', id: 'shared-checkout', keyId: queuedKeyId, status: 'pending' }),
+      expect.objectContaining({ type: 'return', id: 'shared-return', keyId: queuedKeyId, input: expect.objectContaining({ loanId: queuedLoanId }) }),
+    ]);
+    expect(mockAddKey).not.toHaveBeenCalled();
+    expect(mockCheckoutKey).not.toHaveBeenCalled();
+    expect(mockReturnKey).not.toHaveBeenCalled();
+
+    const syncedKey = { ...workspaceKey(cabinetId, 'shared-key-synced', 'available'), slotId: emptySlot.id };
+    mockAddKey.mockResolvedValueOnce({ key: syncedKey });
+    mockCheckoutKey.mockResolvedValueOnce({ event: { relatedLoanId: 'shared-loan-synced' } });
+    mockReturnKey.mockResolvedValueOnce({});
+    mockGetCabinet.mockResolvedValueOnce({ ...detail, keys: [...detail.keys, syncedKey] });
+    await act(async () => { await result.current.actions.setOfflineMode({ enabled: false }); });
+
+    expect(mockAddKey).toHaveBeenCalledWith(expect.any(String), cabinetId, expect.objectContaining({ requestId: 'shared-add' }));
+    expect(mockCheckoutKey).toHaveBeenCalledWith(expect.any(String), syncedKey.id, expect.objectContaining({ requestId: 'shared-checkout' }));
+    expect(mockReturnKey).toHaveBeenCalledWith(expect.any(String), syncedKey.id, expect.objectContaining({ requestId: 'shared-return', loanId: 'shared-loan-synced' }));
+    expect(result.current.state).toMatchObject({ online: true, offlineMode: false, offlinePendingCount: 0 });
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
+  it('preserves an in-flight shared write that times out as manual offline mode is selected', async () => {
+    const { cabinetId, emptySlot } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const write = deferred<never>();
+    mockAddKey.mockReturnValueOnce(write.promise);
+    const saving = result.current.actions.addKey({ cabinetId, slotId: emptySlot.id, name: 'In flight', requestId: 'shared-in-flight' });
+    await waitFor(() => expect(mockAddKey).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      await result.current.actions.setOfflineMode({ enabled: true });
+      write.reject(new ApiError(0, 'REQUEST_TIMEOUT', 'Timed out'));
+      await saving;
+    });
+
+    expect(result.current.state).toMatchObject({ online: false, offlineMode: true, offlinePendingCount: 1 });
+    await expect(loadOfflineMode(user.id)).resolves.toBe(true);
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([
+      expect.objectContaining({ id: 'shared-in-flight', type: 'add_key', status: 'pending' }),
+    ]);
+  });
+
+  it('rejects an old transport fallback after the same account signs in with a new token', async () => {
+    const { cabinetId, emptySlot } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const request = deferred<never>();
+    mockAddKey.mockReturnValueOnce(request.promise);
+    const saving = result.current.actions.addKey({
+      cabinetId, slotId: emptySlot.id, name: 'Old session key', requestId: 'old-session-key',
+    });
+    const rejection = expect(saving).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+    await waitFor(() => expect(mockAddKey).toHaveBeenCalledTimes(1));
+    mockSignIn.mockResolvedValueOnce({ user, session: { token: 'new-session-token' } });
+    await act(async () => {
+      await result.current.actions.signOut();
+      await result.current.actions.signIn({ email: user.email, password: 'test-password' });
+    });
+    await waitFor(() => expect(result.current.state.cabinets).toHaveLength(1));
+    await act(async () => {
+      request.reject(new ApiError(0, 'REQUEST_TIMEOUT', 'Old request timed out'));
+      await rejection;
+    });
+
+    expect(result.current.state).toMatchObject({ online: true, offlinePendingCount: 0 });
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
+  it('keeps the confirmed key and slot when only the follow-up refresh times out', async () => {
+    const { cabinetId, emptySlot, detail } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const syncedKey = { ...workspaceKey(cabinetId, 'already-confirmed', 'available'), slotId: emptySlot.id };
+    const cabinetVersion = detail.cabinet.version + 1;
+    mockAddKey.mockResolvedValueOnce({ key: syncedKey, cabinetVersion });
+    mockSession.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Refresh failed'));
+
+    await act(async () => {
+      await expect(result.current.actions.addKey({ cabinetId, slotId: emptySlot.id, name: 'Confirmed', requestId: 'confirmed-shared-key' }))
+        .resolves.toEqual(syncedKey);
+    });
+    expect(result.current.state).toMatchObject({ online: false, offlineMode: false, offlinePendingCount: 0 });
+    expect(result.current.state.keys).toContainEqual(syncedKey);
+    expect(result.current.state.slots).toContainEqual({ ...emptySlot, keyId: syncedKey.id });
+    expect(result.current.state.cabinets).toContainEqual({ ...detail.cabinet, version: cabinetVersion });
+    await expect(loadOfflineWorkspaceSnapshot(user.id)).resolves.toMatchObject({
+      keys: expect.arrayContaining([syncedKey]),
+      slots: expect.arrayContaining([{ ...emptySlot, keyId: syncedKey.id }]),
+    });
+    await expect(loadOfflineServerWorkspaceSnapshot(user.id)).resolves.toMatchObject({
+      keys: expect.arrayContaining([syncedKey]),
+    });
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
+  it('reapplies independent queued work on the confirmed cabinet baseline', async () => {
+    const { cabinetId, emptySlot, availableKey, detail } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const key = { ...workspaceKey(cabinetId, 'confirmed-next-to-queue', 'available'), slotId: emptySlot.id };
+    const cabinetVersion = detail.cabinet.version + 1;
+    const request = deferred<{ key: Key; cabinetVersion: number }>();
+    mockAddKey.mockReturnValueOnce(request.promise);
+    const adding = result.current.actions.addKey({ cabinetId, slotId: emptySlot.id, name: key.name, requestId: 'confirmed-next-to-queue' });
+    await waitFor(() => expect(mockAddKey).toHaveBeenCalledTimes(1));
+    mockSession.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Refresh timed out'));
+    await act(async () => {
+      await result.current.actions.setOnline({ online: false });
+      await result.current.actions.checkOutKey({ keyId: availableKey.id, borrowerName: 'Pending borrower', requestId: 'still-pending' });
+      request.resolve({ key, cabinetVersion });
+      await adding;
+    });
+
+    expect(result.current.state.keys).toContainEqual(key);
+    expect(result.current.state.cabinets).toContainEqual({ ...detail.cabinet, version: cabinetVersion + 1 });
+    expect(result.current.state.loans).toContainEqual(expect.objectContaining({ id: 'local-loan-still-pending' }));
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([expect.objectContaining({ id: 'still-pending' })]);
+    await expect(loadOfflineServerWorkspaceSnapshot(user.id)).resolves.toMatchObject({
+      cabinets: expect.arrayContaining([{ ...detail.cabinet, version: cabinetVersion }]),
+      keys: expect.arrayContaining([availableKey, key]),
+    });
+  });
+
+  it('uses the server loan ID from a confirmed checkout when part of the refresh fails', async () => {
+    const { cabinetId, availableKey, borrowedLoan, detail } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const checkedOutAt = '2026-12-15T07:40:00.000Z';
+    const expectedReturnAt = '2026-12-15T08:40:00.000Z';
+    const key: Key = { ...availableKey, status: 'borrowed', updatedAt: checkedOutAt };
+    const event: CabinetEvent = {
+      id: 'acknowledged-checkout-event', cabinetId, keyId: key.id, actorId: user.id, type: 'checkout',
+      occurredAt: checkedOutAt, reversible: false, relatedLoanId: 'acknowledged-server-loan', summaryData: {},
+    };
+    const cabinetVersion = detail.cabinet.version + 1;
+    mockCheckoutKey.mockResolvedValueOnce({ key, event, cabinetVersion });
+    mockListCabinets.mockResolvedValueOnce([{
+      cabinet: { ...detail.cabinet, version: cabinetVersion + 1 },
+      sku: detail.sku,
+      metrics: detail.metrics,
+    }]);
+    mockGetCabinet.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Cabinet refresh failed'));
+    mockListLoans.mockResolvedValueOnce({ items: [borrowedLoan] });
+
+    const loan = {
+      id: event.relatedLoanId, cabinetId, keyId: key.id, borrowerName: 'Acknowledged borrower',
+      borrowerContact: 'borrower@example.test', status: 'active', checkedOutAt, expectedReturnAt,
+      operatorId: user.id, checkoutEventId: event.id,
+    };
+    await act(async () => {
+      await result.current.actions.checkOutKey({
+        keyId: key.id, borrowerName: loan.borrowerName, borrowerContact: loan.borrowerContact,
+        checkedOutAt, expectedReturnAt, requestId: 'acknowledged-checkout',
+      });
+    });
+    expect(result.current.state).toMatchObject({ online: false, offlinePendingCount: 0 });
+    expect(result.current.state.keys).toContainEqual(key);
+    expect(result.current.state.loans).toContainEqual(loan);
+    expect(result.current.state.events).toContainEqual(event);
+    expect(result.current.state.cabinets).toContainEqual({ ...detail.cabinet, version: cabinetVersion + 1 });
+    await expect(loadOfflineWorkspaceSnapshot(user.id)).resolves.toMatchObject({
+      loans: expect.arrayContaining([loan]),
+    });
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+
+    await act(async () => {
+      await result.current.actions.returnKey({ keyId: key.id, loanId: event.relatedLoanId, requestId: 'offline-next-return' });
+    });
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([
+      expect.objectContaining({ type: 'return', input: expect.objectContaining({ loanId: event.relatedLoanId }) }),
+    ]);
+  });
+
+  it('keeps a confirmed return and exact loan closure when the workspace read fails', async () => {
+    const { cabinetId, borrowedKey, borrowedLoan, detail } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const returnedAt = '2026-12-15T07:40:00.000Z';
+    const key: Key = { ...borrowedKey, status: 'available', updatedAt: returnedAt };
+    const event: CabinetEvent = {
+      id: 'acknowledged-return-event', cabinetId, keyId: key.id, actorId: user.id, type: 'return',
+      occurredAt: returnedAt, reversible: false, relatedLoanId: borrowedLoan.id, summaryData: {},
+    };
+    const cabinetVersion = detail.cabinet.version + 1;
+    const returnedLoan = {
+      ...borrowedLoan, status: 'returned', returnedAt, returnEventId: event.id, returnOperatorId: user.id,
+    };
+    mockReturnKey.mockResolvedValueOnce({ key, event, cabinetVersion });
+    mockListCabinets.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Workspace read failed'));
+
+    await act(async () => {
+      await result.current.actions.returnKey({
+        keyId: key.id, loanId: borrowedLoan.id, returnedAt, requestId: 'acknowledged-return',
+      });
+    });
+    expect(result.current.state).toMatchObject({ online: false, offlinePendingCount: 0 });
+    expect(result.current.state.keys).toContainEqual(key);
+    expect(result.current.state.loans).toContainEqual(returnedLoan);
+    expect(result.current.state.events).toContainEqual(event);
+    expect(result.current.state.cabinets).toContainEqual({ ...detail.cabinet, version: cabinetVersion });
+    await expect(loadOfflineWorkspaceSnapshot(user.id)).resolves.toMatchObject({
+      loans: expect.arrayContaining([returnedLoan]),
+    });
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
   it('keeps manual mode if the workspace cannot reload, and shows genuine conflicts after recovery', async () => {
     mockSession.mockResolvedValue({ user });
     const { result } = await renderSession();
@@ -708,6 +974,23 @@ describe('persisted session recovery', () => {
     expect(mockListCabinets).toHaveBeenCalledTimes(1);
     expect(result.current.state).toMatchObject({ online: false, offlineMode: true });
     await expect(loadOfflineOutbox(user.id)).resolves.toEqual([pendingRename()]);
+  });
+
+  it('discards an older workspace response after a new connection loss', async () => {
+    mockSession.mockResolvedValue({ user });
+    const { result } = await renderSession();
+    const remote = deferred<CabinetSummary[]>();
+    mockListCabinets.mockReturnValueOnce(remote.promise);
+    const refreshing = result.current.actions.refresh();
+    await waitFor(() => expect(mockListCabinets).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      await result.current.actions.setOnline({ online: false });
+      remote.resolve([]);
+      await refreshing;
+    });
+
+    expect(result.current.state).toMatchObject({ online: false, workspaceRefreshing: false });
   });
 
   it('records an in-flight upload and pauses before sending the next item', async () => {
