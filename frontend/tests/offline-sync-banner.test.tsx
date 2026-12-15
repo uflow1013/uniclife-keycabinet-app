@@ -2,10 +2,10 @@ import { fireEvent, render } from '@testing-library/react-native';
 
 import { OfflineModeBadge, OfflineSyncBanner } from '../src/features/app-refresh/offline-sync-banner';
 
-const mockActions = { discardOfflineConflicts: jest.fn(), refresh: jest.fn(), setOfflineMode: jest.fn() };
+const mockActions = { discardOfflineConflicts: jest.fn(), refreshIfStale: jest.fn(), setOfflineMode: jest.fn() };
 const mockSelectors = {
-  cabinetsForCurrentUser: () => [{ id: 'private-cabinet' }],
-  membersForCabinet: () => ['admin'],
+  cabinetsForCurrentUser: jest.fn(),
+  membersForCabinet: (id: string) => id === 'private-cabinet' ? ['admin'] : ['admin', 'operator'],
 };
 const initialState = {
   online: true,
@@ -24,6 +24,7 @@ jest.mock('@/components/ui/app-icon', () => ({ AppIcon: () => null }));
 beforeEach(() => {
   mockState = initialState;
   jest.clearAllMocks();
+  mockSelectors.cabinetsForCurrentUser.mockReturnValue([{ id: 'private-cabinet' }]);
   mockActions.setOfflineMode.mockReset().mockResolvedValue(undefined);
 });
 
@@ -99,11 +100,22 @@ it('still offers reconnect and entry to explicit offline mode after an involunta
   const screen = await render(<OfflineSyncBanner />);
 
   await fireEvent.press(screen.getByRole('button', { name: 'common.syncRetry' }));
-  expect(mockActions.refresh).toHaveBeenCalledTimes(1);
+  expect(mockActions.refreshIfStale).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByRole('button', { name: 'common.offlineUseAction' }));
   expect(screen.getByText('common.offlineUseSingleAdminDescription')).toBeTruthy();
   expect(mockActions.setOfflineMode).not.toHaveBeenCalled();
   const [, confirmOffline] = screen.getAllByRole('button', { name: 'common.offlineUseAction' });
   await fireEvent.press(confirmOffline);
   expect(mockActions.setOfflineMode).toHaveBeenCalledWith({ enabled: true });
+});
+
+it('explains that shared cabinets are read-only for an account that also has solo cabinets', async () => {
+  mockState = { ...initialState, online: false };
+  mockSelectors.cabinetsForCurrentUser.mockReturnValue([{ id: 'private-cabinet' }, { id: 'shared-cabinet' }]);
+  const screen = await render(<OfflineSyncBanner />);
+
+  await fireEvent.press(screen.getByRole('button', { name: 'common.offlineUseAction' }));
+
+  expect(screen.getByText(/common.offlineUseSingleAdminDescription/)).toBeTruthy();
+  expect(screen.getByText(/common.offlineSharedReadOnly/)).toBeTruthy();
 });

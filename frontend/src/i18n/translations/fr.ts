@@ -126,7 +126,7 @@ export const fr = {
     noSearchTitle: 'Aucune armoire correspondante', noSearchDescription: 'Essayez un autre nom d’armoire, modèle, SKU ou lieu.', bindFirst: 'Associer votre première armoire',
     loadingTitle: 'Chargement des armoires', loadingDescription: 'Préparation des armoires et de l’activité…', notFoundTitle: 'Armoire introuvable',
     notFoundDescription: 'Cette armoire n’est pas associée au compte actif.', backToList: 'Retour aux armoires',
-    offlineTitle: 'Vous êtes hors ligne', offlineDescription: 'Rétablissez la connexion pour apporter des modifications.',
+    offlineTitle: 'Vous êtes hors ligne', offlineDescription: 'Cette action nécessite une connexion Internet.',
     sessionExpiredTitle: 'Session expirée', sessionExpiredDescription: 'Reconnectez-vous pour reprendre les opérations protégées.',
     productTitle: 'Informations sur le produit', productDescription: 'Modèle, finition, capacité et manuel.',
     sku: 'SKU', model: 'Modèle', color: 'Finition', capacity: 'Capacité', capacityValue: 'Emplacements : %{count}', timezone: 'Fuseau horaire de l’armoire',

@@ -134,7 +134,7 @@ describe('simplified mobile navigation architecture', () => {
     expect(rootLayout).not.toContain("auth.signIn.signingIn");
     expect(entry).not.toContain('onboarding.loadingTitle');
     expect(home).toContain('<OfflineModeBadge />');
-    expect(home).toContain('state.workspaceRefreshing && !state.offlineMode');
+    expect(home).toContain('testID="home-refresh-progress"');
     expect(home).toContain('accessibilityRole="progressbar"');
     expect(home).toContain('<OfflineSyncBanner />');
     expect(cabinet).not.toContain('OfflineModeBadge');

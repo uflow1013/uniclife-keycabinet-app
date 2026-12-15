@@ -12,12 +12,14 @@ const mockRefreshIfStale = jest.fn<Promise<void>, [{ staleAfterMs: number }]>()
   .mockResolvedValue(undefined);
 const mockActions = { refresh: mockRefresh, refreshIfStale: mockRefreshIfStale };
 const mockCreateRealtimeWebSocket = jest.fn<Partial<WebSocket>, [string]>();
+let mockOnline = true;
 
 jest.mock('@/app-state', () => ({
   useApp: () => ({
     actions: mockActions,
     state: {
       cabinets: [],
+      online: mockOnline,
       offlineMode: false,
       sessionStatus: 'authenticated',
     },
@@ -61,6 +63,7 @@ describe('foreground workspace refresh', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    mockOnline = true;
   });
 
   afterEach(() => {
@@ -103,5 +106,25 @@ describe('foreground workspace refresh', () => {
     await act(async () => jest.advanceTimersByTime(REALTIME_CHANGE_DEBOUNCE_MS * 2));
 
     expect(mockRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops realtime and its scheduled refreshes while the workspace is offline', async () => {
+    const socket = { readyState: WebSocket.OPEN, close: jest.fn() } as unknown as WebSocket;
+    mockCreateRealtimeWebSocket.mockReturnValueOnce(socket);
+    const screen = await render(<AppAutoRefresh />);
+    await act(async () => sendWorkspaceChange(socket, 1));
+
+    mockOnline = false;
+    await screen.rerender(<AppAutoRefresh />);
+    expect(socket.close).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      socket.onopen?.({} as Event);
+      socket.onclose?.({ code: 4001 } as CloseEvent);
+      jest.advanceTimersByTime(REALTIME_FALLBACK_REFRESH_INTERVAL_MS * 2);
+    });
+
+    expect(mockCreateRealtimeWebSocket).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockRefreshIfStale).not.toHaveBeenCalled();
   });
 });

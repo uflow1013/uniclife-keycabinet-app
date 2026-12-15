@@ -86,7 +86,7 @@ function OfflineConnectionActions() {
     if (retrying) return;
     setRetrying(true);
     try {
-      await actions.refresh();
+      await actions.refreshIfStale();
     } catch {
       // The connection actions remain available while the network is unavailable.
     } finally {
@@ -95,14 +95,17 @@ function OfflineConnectionActions() {
   };
 
   const enterOfflineUse = async () => {
-    const singleAdminAvailable = selectors.cabinetsForCurrentUser().some(
-      (cabinet) => selectors.membersForCabinet(cabinet.id).length === 1,
+    const cabinetAdminCounts = selectors.cabinetsForCurrentUser().map(
+      (cabinet) => selectors.membersForCabinet(cabinet.id).length,
     );
+    const singleAdminAvailable = cabinetAdminCounts.includes(1);
+    const description = singleAdminAvailable
+      ? t('common.offlineUseSingleAdminDescription')
+      : t('common.offlineUseSharedDescription');
+    const sharedReadOnly = singleAdminAvailable && cabinetAdminCounts.some((count) => count > 1);
     const confirmed = await dialog.present({
       title: t('common.offlineUseTitle'),
-      description: singleAdminAvailable
-        ? t('common.offlineUseSingleAdminDescription')
-        : t('common.offlineUseSharedDescription'),
+      description: sharedReadOnly ? `${description}\n\n${t('common.offlineSharedReadOnly')}` : description,
       confirmLabel: t('common.offlineUseAction'),
       cancelLabel: t('common.cancel'),
     });
