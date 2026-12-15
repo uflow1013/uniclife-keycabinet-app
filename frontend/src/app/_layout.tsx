@@ -1,6 +1,8 @@
-import { Stack, ThemeProvider as NavigationThemeProvider } from 'expo-router';
+import { Stack, ThemeProvider as NavigationThemeProvider, useSegments } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { View } from 'react-native';
 import 'react-native-reanimated';
 import '../../global.css';
 
@@ -14,6 +16,8 @@ import { AndroidUpdatePrompt } from '@/features/app-refresh/android-update-promp
 import { NetworkRecovery } from '@/features/app-refresh/network-recovery';
 import { useAppTheme } from '@/styles/theme';
 
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
 export const unstable_settings = {
   initialRouteName: 'index',
 };
@@ -22,7 +26,15 @@ function AppNavigation() {
   const { t } = useTranslation();
   const { state } = useApp();
   const { mode, navigationTheme, palette } = useAppTheme();
+  const segments: readonly string[] = useSegments();
+  const isEntryRoute = segments.length === 0;
   const authenticated = state.sessionStatus === 'authenticated';
+
+  useEffect(() => {
+    if (state.hydrated && !isEntryRoute) SplashScreen.hide();
+  }, [isEntryRoute, state.hydrated]);
+
+  if (!state.hydrated) return null;
 
   return (
     <View
@@ -30,7 +42,7 @@ function AppNavigation() {
       style={{ flex: 1, backgroundColor: palette.background }}>
       <NavigationThemeProvider value={navigationTheme}>
         <Stack>
-          <Stack.Screen name="index" options={{ headerShown: false,headerShadowVisible: false }} />
+          <Stack.Screen name="index" options={{ animation: 'none', headerShown: false, headerShadowVisible: false }} />
           <Stack.Protected guard={!authenticated}>
             <Stack.Screen name="(auth)" options={{ headerShown: false,headerShadowVisible: false }} />
           </Stack.Protected>
@@ -45,34 +57,9 @@ function AppNavigation() {
           </Stack.Protected>
         </Stack>
         <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+        <AndroidUpdatePrompt />
       </NavigationThemeProvider>
     </View>
-  );
-}
-
-function AppNavigationGate() {
-  const { t } = useTranslation();
-  const { state } = useApp();
-  const { palette } = useAppTheme();
-
-  if (!state.hydrated) {
-    return (
-      <View
-        className="flex-1 items-center justify-center gap-3"
-        style={{ backgroundColor: palette.background }}>
-        <ActivityIndicator color={palette.brand} size="large" />
-        <Text className="text-[15px] font-semibold" style={{ color: palette.foreground }}>
-          {t('auth.signIn.signingIn')}
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <>
-      <AppNavigation />
-      <AndroidUpdatePrompt />
-    </>
   );
 }
 
@@ -85,7 +72,7 @@ export default function RootLayout() {
           <NetworkRecovery />
           <NotificationsProvider>
             <SystemNotifications />
-            <AppNavigationGate />
+            <AppNavigation />
           </NotificationsProvider>
         </AppProvider>
       </I18nProvider>

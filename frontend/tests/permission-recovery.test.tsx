@@ -10,7 +10,9 @@ const mockGetPermission = jest.fn();
 const mockRequestPermission = jest.fn();
 const mockNetworkRemove = jest.fn();
 let mockNetworkListener: (state: { isConnected: boolean; isInternetReachable?: boolean }) => void;
-let mockState = { hydrated: true, online: false, sessionStatus: 'authenticated' };
+let mockState = {
+  hydrated: true, online: false, offlineMode: false, offlineRetryPending: false, sessionStatus: 'authenticated',
+};
 const mockActions = { refreshIfStale: mockRefresh, hydrate: mockHydrate };
 
 jest.mock('@/app-state', () => ({ useApp: () => ({ actions: mockActions, state: mockState }) }));
@@ -36,7 +38,9 @@ let removeAppListener: jest.Mock;
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
-  mockState = { hydrated: true, online: false, sessionStatus: 'authenticated' };
+  mockState = {
+    hydrated: true, online: false, offlineMode: false, offlineRetryPending: false, sessionStatus: 'authenticated',
+  };
   mockRefresh.mockResolvedValue(undefined);
   mockHydrate.mockResolvedValue(undefined);
   mockGetPermission.mockResolvedValue({ granted: true });
@@ -113,9 +117,27 @@ it('deduplicates recovery events while a request is still pending', async () => 
 });
 
 it('does not attempt to restore a signed-out session on a healthy connection', async () => {
-  mockState = { hydrated: true, online: true, sessionStatus: 'anonymous' };
+  mockState = { ...mockState, online: true, sessionStatus: 'anonymous' };
   await render(<NetworkRecovery />);
   await act(async () => { mockNetworkListener({ isConnected: true }); });
   expect(mockHydrate).not.toHaveBeenCalled();
   expect(mockRefresh).not.toHaveBeenCalled();
+});
+
+it('stops network and foreground recovery while the user has selected manual offline mode', async () => {
+  mockState.offlineRetryPending = true;
+  const screen = await render(<NetworkRecovery />);
+  const previousNetworkListener = mockNetworkListener;
+  mockState = { ...mockState, offlineMode: true };
+  await screen.rerender(<NetworkRecovery />);
+  expect(mockNetworkRemove).toHaveBeenCalled();
+  expect(removeAppListener).toHaveBeenCalled();
+
+  await act(async () => {
+    previousNetworkListener({ isConnected: true, isInternetReachable: true });
+    await jest.advanceTimersByTimeAsync(10_000);
+  });
+  await changeAppState('active');
+  expect(mockRefresh).not.toHaveBeenCalled();
+  expect(mockHydrate).not.toHaveBeenCalled();
 });

@@ -17,7 +17,7 @@ import { executeIdempotent } from '../../common/http/idempotency.js';
 import { ok } from '../../common/http/response.js';
 import { createEntityId } from '../../common/security/ids.js';
 import { requireDatabase, type AppDatabase } from '../../db/client.js';
-import { cabinetEvents, keys, keySlots, loans } from '../../db/schema.js';
+import { cabinetEvents, cabinets, keys, keySlots, loans } from '../../db/schema.js';
 import { appendAudit } from '../audit/service.js';
 import { requireCabinetMember, touchCabinet } from '../cabinets/service.js';
 import {
@@ -25,8 +25,8 @@ import {
   type CabinetRealtimeChange,
   type RealtimePublisher,
 } from '../realtime/hub.js';
+import { cabinetParamsSchema, registerKeyOperationResultRoutes } from './operation-results.js';
 
-const cabinetParamsSchema = z.object({ cabinetId: entityIdSchema });
 const keyParamsSchema = z.object({ keyId: entityIdSchema });
 
 async function recordFailure(
@@ -54,6 +54,8 @@ export async function registerKeyRoutes(
   app: FastifyInstance,
   options: { realtime: RealtimePublisher },
 ): Promise<void> {
+  registerKeyOperationResultRoutes(app);
+
   app.post('/cabinets/:cabinetId/keys', async (request) => {
     const { cabinetId } = cabinetParamsSchema.parse(request.params);
     const input = addKeyRequestSchema.parse(request.body);
@@ -67,6 +69,7 @@ export async function registerKeyRoutes(
           actorId: currentUser.id,
           operation: 'keys.add',
           requestId: input.requestId,
+          retainSuccessfulResult: true,
         },
         async (transaction) => {
           await requireCabinetMember(transaction, cabinetId, currentUser.id);
@@ -130,6 +133,13 @@ export async function registerKeyRoutes(
             { key: toKey(created), cabinetVersion: touched.version },
             '钥匙已添加',
           );
+        },
+        async (transaction, replay) => {
+          const { key } = replay.data;
+          if (key.cabinetId !== cabinetId || key.slotId !== input.slotId) {
+            throw new AppError(409, 'REQUEST_ID_CONFLICT', '该请求编号已用于另一个槽位');
+          }
+          await requireCabinetMember(transaction, cabinetId, currentUser.id);
         },
       );
       publishRealtimeChange(app, options.realtime, realtimeChange);
@@ -302,6 +312,7 @@ export async function registerKeyRoutes(
           actorId: currentUser.id,
           operation: 'keys.checkout',
           requestId: input.requestId,
+          retainSuccessfulResult: true,
         },
         async (transaction) => {
           const [current] = await transaction.select().from(keys).where(eq(keys.id, keyId)).limit(1);
@@ -386,6 +397,13 @@ export async function registerKeyRoutes(
             '钥匙已领取',
           );
         },
+        async (transaction, replay) => {
+          const { key } = replay.data;
+          if (key.id !== keyId) {
+            throw new AppError(409, 'REQUEST_ID_CONFLICT', '该请求编号已用于另一把钥匙的领取');
+          }
+          await requireCabinetMember(transaction, key.cabinetId, currentUser.id);
+        },
       );
       publishRealtimeChange(app, options.realtime, realtimeChange);
       return response;
@@ -408,6 +426,7 @@ export async function registerKeyRoutes(
           actorId: currentUser.id,
           operation: 'keys.return',
           requestId: input.requestId,
+          retainSuccessfulResult: true,
         },
         async (transaction) => {
           const [current] = await transaction.select().from(keys).where(eq(keys.id, keyId)).limit(1);
@@ -415,19 +434,48 @@ export async function registerKeyRoutes(
             throw new AppError(404, 'KEY_NOT_FOUND', '钥匙不存在');
           }
           await requireCabinetMember(transaction, current.cabinetId, currentUser.id);
+          if (input.loanId === undefined && current.status !== 'borrowed') {
+            throw new AppError(409, 'KEY_NOT_BORROWED', '钥匙当前未被领取');
+          }
+          const [loan] = await transaction
+            .select()
+            .from(loans)
+            .where(and(
+              eq(loans.keyId, keyId),
+              eq(loans.cabinetId, current.cabinetId),
+              input.loanId === undefined ? eq(loans.status, 'active') : eq(loans.id, input.loanId),
+            ))
+            .limit(1);
+          if (loan?.status === 'returned' && loan.returnEventId) {
+            const [previousReturn] = await transaction
+              .select({ key: keys, event: cabinetEvents, cabinetVersion: cabinets.version })
+              .from(cabinetEvents)
+              .innerJoin(cabinets, eq(cabinets.id, cabinetEvents.cabinetId))
+              .innerJoin(keys, and(eq(keys.id, cabinetEvents.keyId), eq(keys.cabinetId, cabinets.id)))
+              .where(and(
+                eq(cabinetEvents.id, loan.returnEventId),
+                eq(cabinetEvents.cabinetId, current.cabinetId),
+                eq(cabinetEvents.keyId, keyId),
+                eq(cabinetEvents.type, 'return'),
+                eq(cabinetEvents.relatedLoanId, loan.id),
+              ))
+              .limit(1);
+            if (previousReturn) {
+              return ok({
+                key: toKey(previousReturn.key),
+                event: toEvent(previousReturn.event),
+                cabinetVersion: previousReturn.cabinetVersion,
+              }, '钥匙已归还');
+            }
+          }
+          if (!loan || loan.status !== 'active') {
+            throw new AppError(409, 'ACTIVE_LOAN_NOT_FOUND', '未找到有效借用记录');
+          }
           if (current.status !== 'borrowed') {
             throw new AppError(409, 'KEY_NOT_BORROWED', '钥匙当前未被领取');
           }
-          const [activeLoan] = await transaction
-            .select()
-            .from(loans)
-            .where(and(eq(loans.keyId, keyId), eq(loans.status, 'active')))
-            .limit(1);
-          if (!activeLoan) {
-            throw new AppError(409, 'ACTIVE_LOAN_NOT_FOUND', '未找到有效借用记录');
-          }
           const returnedAt = input.returnedAt ?? new Date().toISOString();
-          if (Date.parse(returnedAt) < Date.parse(activeLoan.checkedOutAt)) {
+          if (Date.parse(returnedAt) < Date.parse(loan.checkedOutAt)) {
             throw new AppError(400, 'INVALID_INPUT', '归还时间不能早于领取时间');
           }
           const eventId = createEntityId('event');
@@ -440,9 +488,9 @@ export async function registerKeyRoutes(
               actorId: currentUser.id,
               type: 'return',
               occurredAt: returnedAt,
-              relatedLoanId: activeLoan.id,
+              relatedLoanId: loan.id,
               summaryData: {
-                borrowerName: activeLoan.borrowerName,
+                borrowerName: loan.borrowerName,
                 keyName: current.name,
               },
             })
@@ -455,7 +503,7 @@ export async function registerKeyRoutes(
               returnOperatorId: currentUser.id,
               returnEventId: eventId,
             })
-            .where(and(eq(loans.id, activeLoan.id), eq(loans.status, 'active')))
+            .where(and(eq(loans.id, loan.id), eq(loans.status, 'active')))
             .returning();
           if (!updatedLoan) {
             throw new AppError(409, 'ACTIVE_LOAN_NOT_FOUND', '借用记录已被其他操作更新');
@@ -481,7 +529,7 @@ export async function registerKeyRoutes(
             result: 'success',
             metadata: {
               cabinetId: current.cabinetId,
-              loanId: activeLoan.id,
+              loanId: loan.id,
               eventId,
             },
           });
@@ -498,6 +546,13 @@ export async function registerKeyRoutes(
             },
             '钥匙已归还',
           );
+        },
+        async (transaction, replay) => {
+          const { event, key } = replay.data;
+          if (key.id !== keyId || (input.loanId !== undefined && event.relatedLoanId !== input.loanId)) {
+            throw new AppError(409, 'REQUEST_ID_CONFLICT', '该请求编号已用于另一条归还记录');
+          }
+          await requireCabinetMember(transaction, key.cabinetId, currentUser.id);
         },
       );
       publishRealtimeChange(app, options.realtime, realtimeChange);
