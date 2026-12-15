@@ -42,12 +42,11 @@ import {
   saveOfflineWorkspaceSnapshot,
   snapshotFromState,
   stateFromOfflineSnapshot,
+  validateOfflineOperation,
   type OfflineOperation,
-  type OfflineWorkspaceSnapshot,
 } from '@/api/offline-storage';
-import { getNetworkStateAsync } from 'expo-network';
-
 import { uniqueById } from './collections';
+import { localKeyId, localLoanId, replayOfflineOperations } from './offline-replay';
 import { AppSelectors, createAppSelectors } from './selectors';
 import type {
   AddKeyRequest,
@@ -74,8 +73,14 @@ export type AppContextValue = {
   selectors: AppSelectors;
 };
 
+type RefreshOptions = {
+  retryConflicts?: boolean;
+  leaveOfflineMode?: boolean;
+};
+
 const emptyState = (): AppState => ({
   hydrated: false,
+  workspaceRefreshing: false,
   currentUserId: null,
   currentUser: null,
   sessionStatus: 'anonymous',
@@ -85,6 +90,7 @@ const emptyState = (): AppState => ({
   offlineSnapshotAt: null,
   offlinePendingCount: 0,
   offlineConflictCount: 0,
+  offlineRetryPending: false,
   now: new Date().toISOString(),
   version: 0,
   users: [],
@@ -156,7 +162,7 @@ function applyOfflineOperation(
     if (slot.keyId) {
       throw new ApiError(409, 'SLOT_OCCUPIED', '该槽位已有钥匙');
     }
-    const keyId = `local-key-${operation.id}`;
+    const keyId = localKeyId(operation.id);
     const key: Key = {
       id: keyId,
       cabinetId: operation.cabinetId,
@@ -294,14 +300,14 @@ function applyOfflineOperation(
       type: 'checkout',
       occurredAt,
       reversible: false,
-      relatedLoanId: `local-loan-${operation.id}`,
+      relatedLoanId: localLoanId(operation.id),
       summaryData: {
         borrowerName: operation.input.borrowerName,
         keyName: key.name,
       },
     };
     const loan: Loan = {
-      id: `local-loan-${operation.id}`,
+      id: localLoanId(operation.id),
       cabinetId: operation.cabinetId,
       keyId: key.id,
       borrowerName: operation.input.borrowerName,
@@ -323,7 +329,8 @@ function applyOfflineOperation(
   }
 
   const loan = state.loans.find(
-    (candidate) => candidate.keyId === key.id && candidate.status === 'active',
+    (candidate) => candidate.keyId === key.id && candidate.status === 'active' &&
+      (operation.input.loanId === undefined || candidate.id === operation.input.loanId),
   );
   if (!loan) throw new ApiError(409, 'NO_ACTIVE_LOAN', '该钥匙没有正在进行的借用');
   const event: CabinetEvent = {
@@ -355,6 +362,25 @@ function applyOfflineOperation(
   return { state: nextState, key: nextKey, event };
 }
 
+function projectPendingChanges(state: AppState, outbox: OfflineOperation[]): AppState {
+  const blockedCabinets = new Set<string>();
+  let projected = state;
+  for (const operation of outbox) {
+    if (blockedCabinets.has(operation.cabinetId)) continue;
+    if (operation.status === 'conflict' || (operation.type === 'return' && !operation.input.loanId)) {
+      blockedCabinets.add(operation.cabinetId);
+      continue;
+    }
+    try {
+      projected = applyOfflineOperation(projected, operation).state;
+    } catch {
+      // Refresh can arrive before the server accepts a pending change. Keep it queued.
+      blockedCabinets.add(operation.cabinetId);
+    }
+  }
+  return projected;
+}
+
 export function AppProvider({ children }: PropsWithChildren) {
   const [state, setState] = useState<AppState>(emptyState);
   const stateRef = useRef(state);
@@ -362,51 +388,85 @@ export function AppProvider({ children }: PropsWithChildren) {
   const lastSuccessfulRefreshAtRef = useRef(0);
   const latestRefreshPromiseRef = useRef<Promise<void> | null>(null);
   const hydratePromiseRef = useRef<Promise<void> | null>(null);
+  const sessionRecoveryPromiseRef = useRef<Promise<void> | null>(null);
+  const explicitAuthAttemptRef = useRef(0);
   const offlineOverrideRef = useRef(false);
   const offlineModeRef = useRef(false);
+  const offlineModeRevisionRef = useRef(0);
   const pendingRefreshCountRef = useRef(0);
   const refreshQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const offlineSyncPromiseRef = useRef<Promise<void> | null>(null);
+  const offlineStorageQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const offlineSyncPromiseRef = useRef<Promise<unknown> | null>(null);
   const resetPreviewCodes = useRef(new Map<string, string>());
   const locallyReadSupportAtRef = useRef(new Map<string, string>());
 
   const updateState = useCallback((update: (current: AppState) => AppState) => {
-    setState((current) => {
-      const next = update(current);
-      stateRef.current = next;
-      return next;
-    });
+    const next = update(stateRef.current);
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
+  const withOfflineStorage = useCallback(function serialize<T>(action: () => Promise<T>): Promise<T> {
+    const result = offlineStorageQueueRef.current.then(action);
+    offlineStorageQueueRef.current = result.then(() => undefined, () => undefined);
+    return result;
   }, []);
 
   const restoreOfflineWorkspace = useCallback(async (
     user: CurrentUserAccount,
-  ): Promise<OfflineWorkspaceSnapshot | null> => {
-    const [snapshot, outbox, offlineMode] = await Promise.all([
+    token: string,
+    options: { canRestore?: () => boolean; refreshCached?: boolean } = {},
+  ): Promise<void> => {
+    const canRestore = () => tokenRef.current === token && options.canRestore?.() !== false;
+    if (!canRestore()) return;
+    const visible = stateRef.current;
+    if (!options.refreshCached && visible.currentUserId === user.id && visible.sessionStatus === 'authenticated') {
+      updateState((current) => ({
+        ...current,
+        currentUser: user,
+        users: uniqueById([user, ...current.users]),
+        online: false,
+        workspaceRefreshing: false,
+        now: new Date().toISOString(),
+      }));
+      return;
+    }
+
+    const [storedSnapshot, outbox, offlineMode] = await Promise.all([
       loadOfflineWorkspaceSnapshot(user.id).catch(() => null),
       loadOfflineOutbox(user.id).catch(() => []),
       loadOfflineMode(user.id).catch(() => false),
     ]);
+    if (!canRestore()) return;
+    const snapshot = storedSnapshot?.currentUserId === user.id && storedSnapshot.currentUser?.id === user.id
+      ? storedSnapshot
+      : null;
+    offlineModeRef.current = offlineMode;
+    const workspaceRefreshing = options.refreshCached === true && !offlineMode;
+    const offlinePendingCount = outbox.filter((operation) => operation.status === 'pending').length;
+    const offlineConflictCount = outbox.filter((operation) => operation.status === 'conflict').length;
     updateState((current) => {
-      const restored = snapshot ? stateFromOfflineSnapshot(current, snapshot) : current;
+      const base = current.currentUserId === user.id ? current : emptyState();
+      const restored = snapshot ? stateFromOfflineSnapshot(base, snapshot) : base;
       return {
         ...restored,
         hydrated: true,
+        workspaceRefreshing,
         currentUserId: user.id,
         currentUser: user,
         sessionStatus: 'authenticated',
-        online: false,
+        online: workspaceRefreshing,
         offlineMode,
-        offlineSyncStatus: outbox.some((operation) => operation.status === 'conflict') ? 'conflict' : 'idle',
+        offlineSyncStatus: offlineConflictCount > 0 ? 'conflict' : 'idle',
         offlineSnapshotAt: snapshot?.syncedAt ?? restored.offlineSnapshotAt,
-        offlinePendingCount: outbox.filter((operation) => operation.status === 'pending').length,
-        offlineConflictCount: outbox.filter((operation) => operation.status === 'conflict').length,
+        offlinePendingCount,
+        offlineConflictCount,
+        offlineRetryPending: offlinePendingCount > 0,
         now: new Date().toISOString(),
         users: uniqueById([user, ...restored.users]),
         version: restored.version + 1,
       };
     });
-    offlineModeRef.current = offlineMode;
-    return snapshot;
   }, [updateState]);
 
   const persistOfflineSnapshot = useCallback(async (nextState: AppState, userId: string) => {
@@ -421,57 +481,54 @@ export function AppProvider({ children }: PropsWithChildren) {
       nextState,
       nextState.offlineSnapshotAt ?? nextState.now,
     );
-    await Promise.all([
-      saveOfflineWorkspaceSnapshot(userId, snapshot),
-      saveOfflineServerWorkspaceSnapshot(userId, snapshot),
-    ]).catch(() => undefined);
+    await saveOfflineServerWorkspaceSnapshot(userId, snapshot).catch(() => undefined);
   }, []);
 
-  const updateOfflineQueueCounts = useCallback(async (userId: string) => {
-    const outbox = await loadOfflineOutbox(userId).catch(() => []);
-    updateState((current) => ({
-      ...current,
-      offlinePendingCount: outbox.filter((operation) => operation.status === 'pending').length,
-      offlineConflictCount: outbox.filter((operation) => operation.status === 'conflict').length,
-    }));
-    return outbox;
-  }, [updateState]);
-
-  const clearAuthentication = useCallback(async (expired = false) => {
+  const clearAuthentication = useCallback(async (expired = false, preserveOfflineChanges = expired) => {
     const previousUserId = stateRef.current.currentUserId;
+    explicitAuthAttemptRef.current += 1;
     tokenRef.current = null;
     lastSuccessfulRefreshAtRef.current = 0;
     offlineOverrideRef.current = false;
     offlineModeRef.current = false;
+    offlineModeRevisionRef.current += 1;
     locallyReadSupportAtRef.current.clear();
-    await clearSessionToken();
-    await clearSessionUser();
-    await clearRegisteredPushToken();
-    if (previousUserId) await clearOfflineWorkspace(previousUserId).catch(() => undefined);
-    updateState((current) => ({
-      ...emptyState(),
-      hydrated: true,
-      online: current.online,
-      sessionStatus: expired ? 'expired' : 'anonymous',
-      version: current.version + 1,
-    }));
-  }, [updateState]);
+    await withOfflineStorage(async () => {
+      if (tokenRef.current !== null) return;
+      await clearSessionToken();
+      await clearSessionUser();
+      await clearRegisteredPushToken();
+      if (previousUserId && !preserveOfflineChanges) {
+        await clearOfflineWorkspace(previousUserId).catch(() => undefined);
+      }
+      updateState((current) => ({
+        ...emptyState(),
+        hydrated: true,
+        online: current.online,
+        sessionStatus: expired ? 'expired' : 'anonymous',
+        version: current.version + 1,
+      }));
+    });
+  }, [updateState, withOfflineStorage]);
 
-  const loadWorkspace = useCallback(async (token: string, currentUser: CurrentUserAccount) => {
-    await saveSessionUser(currentUser).catch(() => undefined);
-    const persistedOfflineMode = await loadOfflineMode(currentUser.id).catch(() => false);
-    const persistedOutbox = await loadOfflineOutbox(currentUser.id).catch(() => []);
-    const persistedPendingCount = persistedOutbox.filter((operation) => operation.status === 'pending').length;
-    const persistedConflictCount = persistedOutbox.filter((operation) => operation.status === 'conflict').length;
-    offlineModeRef.current = persistedOfflineMode;
+  const loadWorkspace = useCallback(async (
+    token: string,
+    currentUser: CurrentUserAccount,
+    options: { canRequest?: () => boolean; leaveOfflineMode?: boolean } = {},
+  ) => {
+    const canLoad = () => tokenRef.current === token &&
+      (options.canRequest?.() ?? !offlineModeRef.current);
+    if (!canLoad()) return;
     let summaries;
     try {
       summaries = await backendApi.listCabinets(token);
     } catch (error) {
-      if (isSessionError(error)) throw error;
-      await restoreOfflineWorkspace(currentUser);
+      if (!canLoad()) return;
+      if (options.leaveOfflineMode || isSessionError(error)) throw error;
+      await restoreOfflineWorkspace(currentUser, token, { canRestore: canLoad });
       return;
     }
+    if (!canLoad()) return;
 
     const detailRequests = summaries.map(({ cabinet }) =>
       backendApi.getCabinet(token, cabinet.id),
@@ -491,6 +548,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         (reason: unknown) => ({ status: 'rejected', reason }) as const,
       ),
     ]);
+    if (!canLoad()) return;
     const failures = [
       ...detailResults.flatMap((result) => result.status === 'rejected' ? [result.reason] : []),
       ...(loansResult.status === 'rejected' ? [loansResult.reason] : []),
@@ -499,6 +557,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     ];
     const sessionFailure = failures.find(isSessionError);
     if (sessionFailure) throw sessionFailure;
+    if (options.leaveOfflineMode && failures.length > 0) throw failures[0];
 
     const details = detailResults.flatMap((result) =>
       result.status === 'fulfilled' ? [result.value] : [],
@@ -508,7 +567,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         result.status === 'rejected' ? [summaries[index]!.cabinet.id] : [],
       ),
     );
-    const previous = stateRef.current;
+    const previous = stateRef.current.currentUserId === currentUser.id ? stateRef.current : emptyState();
     const retainedMemberships = previous.memberships.filter((membership) =>
       failedDetailCabinetIds.has(membership.cabinetId),
     );
@@ -529,76 +588,93 @@ export function AppProvider({ children }: PropsWithChildren) {
 
     const refreshedAt = Date.now();
     const refreshedAtIso = new Date(refreshedAt).toISOString();
-    if (failures.length === 0) lastSuccessfulRefreshAtRef.current = refreshedAt;
-    let nextState: AppState = stateRef.current;
-    updateState((current) => {
-      nextState = {
-      hydrated: true,
-      currentUserId: currentUser.id,
-      currentUser,
-      sessionStatus: 'authenticated',
-      online: failures.length === 0,
-      offlineMode: persistedOfflineMode,
-      offlineSyncStatus: persistedConflictCount > 0
-        ? 'conflict'
-        : current.offlineSyncStatus === 'success' && persistedPendingCount === 0
-          ? 'success'
-          : current.offlineSyncStatus === 'syncing' && persistedPendingCount > 0
-            ? 'syncing'
-            : 'idle',
-      offlineSnapshotAt: failures.length === 0
-        ? refreshedAtIso
-        : current.offlineSnapshotAt,
-      offlinePendingCount: persistedPendingCount,
-      offlineConflictCount: persistedConflictCount,
-      now: refreshedAtIso,
-      version: current.version + 1,
-      users: uniqueById([
+    await withOfflineStorage(async () => {
+      if (!canLoad()) return;
+      await saveSessionUser(currentUser).catch(() => undefined);
+      const persistedOutbox = await loadOfflineOutbox(currentUser.id).catch(() => []);
+      if (!canLoad()) return;
+      if (options.leaveOfflineMode) {
+        await saveOfflineMode(currentUser.id, false);
+        if (!canLoad()) return;
+        offlineModeRef.current = false;
+        offlineModeRevisionRef.current += 1;
+      }
+      if (failures.length === 0) {
+        lastSuccessfulRefreshAtRef.current = refreshedAt;
+        offlineOverrideRef.current = false;
+      }
+      const persistedPendingCount = persistedOutbox.filter((operation) => operation.status === 'pending').length;
+      const persistedConflictCount = persistedOutbox.filter((operation) => operation.status === 'conflict').length;
+      const current = stateRef.current;
+      const serverState: AppState = {
+        hydrated: true,
+        workspaceRefreshing: false,
+        currentUserId: currentUser.id,
         currentUser,
-        ...memberUsers,
-        ...(eventsResult.status === 'fulfilled' ? eventsResult.value.actors : []),
-      ]),
-      skus: uniqueById(summaries.map(({ sku }) => sku)),
-      qrs: retainedQrs,
-      cabinets: summaries.map(({ cabinet }) => cabinet),
-      memberships: uniqueById(memberships),
-      slots: uniqueById([
-        ...details.flatMap((detail) => detail.slots),
-        ...previous.slots.filter((slot) => failedDetailCabinetIds.has(slot.cabinetId)),
-      ]),
-      keys: uniqueById([
-        ...details.flatMap((detail) => detail.keys),
-        ...previous.keys.filter((key) => failedDetailCabinetIds.has(key.cabinetId)),
-      ]),
-      loans: loansResult.status === 'fulfilled'
-        ? loansResult.value.items
-        : previous.loans.filter((loan) => currentCabinetIds.has(loan.cabinetId)),
-      events: eventsResult.status === 'fulfilled'
-        ? eventsResult.value.items
-        : previous.events.filter((event) => currentCabinetIds.has(event.cabinetId)),
-      feedbackThreads: (feedbackResult.status === 'fulfilled'
-        ? feedbackResult.value.items
-        : previous.feedbackThreads).map((thread) => {
-        const locallyReadAt = locallyReadSupportAtRef.current.get(thread.id);
-        if (
-          locallyReadAt &&
-          thread.latestSupportMessageAt &&
-          Date.parse(thread.latestSupportMessageAt) <= Date.parse(locallyReadAt)
-        ) {
-          return { ...thread, unreadMessageCount: 0 };
-        }
-        if (locallyReadAt && thread.latestSupportMessageAt) {
-          locallyReadSupportAtRef.current.delete(thread.id);
-        }
-        return thread;
-      }),
+        sessionStatus: 'authenticated',
+        online: failures.length === 0,
+        offlineMode: offlineModeRef.current,
+        offlineSyncStatus: persistedConflictCount > 0
+          ? 'conflict'
+          : current.offlineSyncStatus === 'success' && persistedPendingCount === 0
+            ? 'success'
+            : current.offlineSyncStatus === 'syncing' && persistedPendingCount > 0
+              ? 'syncing'
+              : 'idle',
+        offlineSnapshotAt: failures.length === 0
+          ? refreshedAtIso
+          : current.offlineSnapshotAt,
+        offlinePendingCount: persistedPendingCount,
+        offlineConflictCount: persistedConflictCount,
+        offlineRetryPending: current.offlineRetryPending,
+        now: refreshedAtIso,
+        version: current.version + 1,
+        users: uniqueById([
+          currentUser,
+          ...memberUsers,
+          ...(eventsResult.status === 'fulfilled' ? eventsResult.value.actors : []),
+        ]),
+        skus: uniqueById(summaries.map(({ sku }) => sku)),
+        qrs: retainedQrs,
+        cabinets: summaries.map(({ cabinet }) => cabinet),
+        memberships: uniqueById(memberships),
+        slots: uniqueById([
+          ...details.flatMap((detail) => detail.slots),
+          ...previous.slots.filter((slot) => failedDetailCabinetIds.has(slot.cabinetId)),
+        ]),
+        keys: uniqueById([
+          ...details.flatMap((detail) => detail.keys),
+          ...previous.keys.filter((key) => failedDetailCabinetIds.has(key.cabinetId)),
+        ]),
+        loans: loansResult.status === 'fulfilled'
+          ? loansResult.value.items
+          : previous.loans.filter((loan) => currentCabinetIds.has(loan.cabinetId)),
+        events: eventsResult.status === 'fulfilled'
+          ? eventsResult.value.items
+          : previous.events.filter((event) => currentCabinetIds.has(event.cabinetId)),
+        feedbackThreads: (feedbackResult.status === 'fulfilled'
+          ? feedbackResult.value.items
+          : previous.feedbackThreads).map((thread) => {
+          const locallyReadAt = locallyReadSupportAtRef.current.get(thread.id);
+          if (
+            locallyReadAt &&
+            thread.latestSupportMessageAt &&
+            Date.parse(thread.latestSupportMessageAt) <= Date.parse(locallyReadAt)
+          ) {
+            return { ...thread, unreadMessageCount: 0 };
+          }
+          if (locallyReadAt && thread.latestSupportMessageAt) {
+            locallyReadSupportAtRef.current.delete(thread.id);
+          }
+          return thread;
+        }),
       };
-      return nextState;
+      const nextState = projectPendingChanges(serverState, persistedOutbox);
+      updateState(() => nextState);
+      if (failures.length === 0) await persistRemoteSnapshot(serverState, currentUser.id);
+      await persistOfflineSnapshot(nextState, currentUser.id);
     });
-    if (failures.length === 0) {
-      await persistRemoteSnapshot(nextState, currentUser.id);
-    }
-  }, [persistRemoteSnapshot, restoreOfflineWorkspace, updateState]);
+  }, [persistOfflineSnapshot, persistRemoteSnapshot, restoreOfflineWorkspace, updateState, withOfflineStorage]);
 
   const handleAuthorizedError = useCallback(async (error: unknown) => {
     if (isSessionError(error)) {
@@ -610,7 +686,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [clearAuthentication, updateState]);
 
   const requireToken = useCallback(() => {
-    if (offlineOverrideRef.current) {
+    if (offlineOverrideRef.current || offlineModeRef.current) {
       throw new ApiError(0, 'OFFLINE', '网络不可用');
     }
     if (!tokenRef.current) {
@@ -619,164 +695,129 @@ export function AppProvider({ children }: PropsWithChildren) {
     return tokenRef.current;
   }, []);
 
-  const enqueueOfflineOperation = useCallback(async (operation: OfflineOperation) => {
-    const userId = stateRef.current.currentUserId;
-    if (!userId || !isOfflineWriteAllowed(stateRef.current, operation.cabinetId, userId)) {
+  const enqueueOfflineOperation = useCallback((operation: OfflineOperation) => withOfflineStorage(async () => {
+    const current = stateRef.current;
+    const userId = current.currentUserId;
+    if (userId !== operation.actorUserId || !isOfflineWriteAllowed(current, operation.cabinetId, userId)) {
       throw new ApiError(0, 'OFFLINE_MULTI_USER_WRITE_BLOCKED', '多人柜体离线时不能修改');
     }
-    const outbox = await loadOfflineOutbox(userId).catch(() => []);
-    const nextOutbox = [...outbox, operation];
-    const applied = applyOfflineOperation(stateRef.current, operation);
-    const pendingCount = nextOutbox.filter((candidate) => candidate.status === 'pending').length;
-    const conflictCount = nextOutbox.filter((candidate) => candidate.status === 'conflict').length;
-    updateState((current) => ({
-      ...applied.state,
-      currentUser: current.currentUser,
-      currentUserId: current.currentUserId,
-      sessionStatus: current.sessionStatus,
-      online: current.online,
-      offlineMode: current.offlineMode,
-      offlineSyncStatus: current.offlineSyncStatus,
-      offlineSnapshotAt: current.offlineSnapshotAt,
-      offlinePendingCount: pendingCount,
-      offlineConflictCount: conflictCount,
-      now: new Date().toISOString(),
-    }));
+    const validated = validateOfflineOperation(operation);
+    const outbox = await loadOfflineOutbox(userId);
+    const applied = applyOfflineOperation(current, validated);
+    const nextOutbox = [...outbox, validated];
     await saveOfflineOutbox(userId, nextOutbox);
-    await persistOfflineSnapshot({
+    const nextState = {
       ...applied.state,
-      currentUser: stateRef.current.currentUser,
-      currentUserId: userId,
-      sessionStatus: 'authenticated',
-      online: false,
-      offlineSnapshotAt: stateRef.current.offlineSnapshotAt,
-      offlinePendingCount: pendingCount,
-      offlineConflictCount: conflictCount,
-      hydrated: true,
+      offlinePendingCount: nextOutbox.filter((candidate) => candidate.status === 'pending').length,
+      offlineConflictCount: nextOutbox.filter((candidate) => candidate.status === 'conflict').length,
+      offlineRetryPending: true,
       now: new Date().toISOString(),
-    }, userId);
+    };
+    updateState(() => nextState);
+    await persistOfflineSnapshot(nextState, userId);
     return applied;
-  }, [persistOfflineSnapshot, updateState]);
+  }), [persistOfflineSnapshot, updateState, withOfflineStorage]);
 
-  const flushOfflineQueue = useCallback((token: string): Promise<void> => {
-    if (offlineSyncPromiseRef.current) return offlineSyncPromiseRef.current;
+  const flushOfflineQueue = useCallback(async (
+    token: string,
+    userId: string,
+    retryConflicts = false,
+    canRequest?: () => boolean,
+  ): Promise<unknown> => {
+    const canFlush = () => tokenRef.current === token && (canRequest?.() ?? !offlineModeRef.current);
+    const activeSync = offlineSyncPromiseRef.current;
+    if (activeSync) {
+      const retryError = await activeSync;
+      if (!retryConflicts) return retryError;
+    }
+    if (!canFlush()) return;
+
     const operation = (async () => {
-      const userId = stateRef.current.currentUserId;
-      if (!userId) return;
-      let outbox = await loadOfflineOutbox(userId).catch(() => []);
-      const hadPending = outbox.some((operation) => operation.status === 'pending');
-      if (hadPending) {
+      const [outbox, snapshot] = await withOfflineStorage(() => Promise.all([
+        loadOfflineOutbox(userId),
+        loadOfflineWorkspaceSnapshot(userId),
+      ]));
+      if (!canFlush()) return;
+      const legacyReturnLoanIds = new Map<string, string>();
+      for (const event of snapshot?.events ?? []) {
+        if (event.type === 'return' && event.relatedLoanId && event.id.startsWith('local-event-')) {
+          legacyReturnLoanIds.set(event.id.slice('local-event-'.length), event.relatedLoanId);
+        }
+      }
+
+      const replayedIds = new Set(outbox.map(({ id }) => id));
+      if (outbox.some(({ status }) => status === 'pending')) {
         updateState((current) => ({ ...current, offlineSyncStatus: 'syncing' }));
       }
-      const replayOperation = async (operation: OfflineOperation) => {
-        if (operation.type === 'checkout') {
-          await backendApi.checkoutKey(token, operation.keyId, operation.input);
-        } else if (operation.type === 'return') {
-          await backendApi.returnKey(token, operation.keyId, operation.input);
-        } else if (operation.type === 'update_key') {
-          await backendApi.updateKey(token, operation.keyId, operation.input);
-        } else if (operation.type === 'add_key') {
-          await backendApi.addKey(token, operation.cabinetId, operation.input);
-        } else if (operation.type === 'delete_key') {
-          await backendApi.deleteKey(token, operation.keyId, operation.input);
-        } else if (operation.type === 'delete_cabinet_keys') {
-          await backendApi.deleteCabinetKeys(token, operation.cabinetId, operation.input);
-        } else if (operation.type === 'delete_cabinet') {
-          await backendApi.deleteCabinet(token, operation.cabinetId, operation.input);
-        } else {
-          await backendApi.renameCabinet(token, operation.cabinetId, operation.input);
-        }
-      };
-      for (const pending of outbox) {
-        if (pending.status === 'conflict') break;
-        let syncError: unknown;
-        try {
-          await replayOperation(pending);
-        } catch (error) {
-          const actualVersion = isApiError(error) && error.code === 'VERSION_CONFLICT'
-            ? error.details?.actualVersion
-            : undefined;
-          const autoRebaseAllowed = pending.type !== 'delete_cabinet' && pending.type !== 'delete_cabinet_keys';
-          if (autoRebaseAllowed && typeof actualVersion === 'number') {
-            const rebased = {
-              ...pending,
-              baseCabinetVersion: actualVersion,
-              input: { ...pending.input, expectedVersion: actualVersion },
-            } as OfflineOperation;
-            outbox = outbox.map((candidate) => candidate.id === pending.id ? rebased : candidate);
-            await saveOfflineOutbox(userId, outbox);
-            try {
-              await replayOperation(rebased);
-            } catch (retryError) {
-              syncError = retryError;
-            }
-          } else {
-            syncError = error;
-          }
-        }
-        if (syncError) {
-          const error = syncError;
-          if (isSessionError(error)) throw error;
-          if (isNetworkApiError(error)) {
-            updateState((current) => ({
-              ...current,
-              online: false,
-              offlineSyncStatus: 'idle',
-              now: new Date().toISOString(),
-            }));
-            break;
-          }
-          const conflictOutbox = outbox.map((candidate) =>
-            candidate.id === pending.id
-              ? {
-                  ...candidate,
-                  status: 'conflict' as const,
-                  conflictCode: isApiError(error) ? error.code : 'SYNC_FAILED',
-                }
-              : candidate,
-          );
-          outbox = conflictOutbox;
-          await saveOfflineOutbox(userId, outbox);
-          await updateOfflineQueueCounts(userId);
-          updateState((current) => ({ ...current, offlineSyncStatus: 'conflict' }));
-          break;
-        }
-        outbox = outbox.filter((candidate) => candidate.id !== pending.id);
-        await saveOfflineOutbox(userId, outbox);
-        await updateOfflineQueueCounts(userId);
-      }
-      if (hadPending && outbox.length === 0) {
-        updateState((current) => ({ ...current, offlineSyncStatus: 'success' }));
-        setTimeout(() => {
-          updateState((current) => current.offlineSyncStatus === 'success'
-            ? { ...current, offlineSyncStatus: 'idle' }
-            : current);
-        }, 2_000);
-      }
+      const result = await replayOfflineOperations({
+        operations: outbox,
+        api: backendApi,
+        token,
+        retryConflicts,
+        shouldContinue: canFlush,
+        legacyReturnLoanIds,
+        persist: (remaining) => withOfflineStorage(async () => {
+          if (tokenRef.current !== token) throw new ApiError(401, 'SESSION_EXPIRED', '登录已失效');
+          // Writes queued while a request was in flight belong to the next replay pass.
+          const running = new Map(remaining.map((pending) => [pending.id, pending]));
+          const latest = await loadOfflineOutbox(userId);
+          const next = latest.flatMap((pending) => {
+            if (!replayedIds.has(pending.id)) return [pending];
+            const replacement = running.get(pending.id);
+            return replacement ? [replacement] : [];
+          });
+          await saveOfflineOutbox(userId, next);
+        }),
+      });
+      await withOfflineStorage(async () => {
+        if (tokenRef.current !== token) return;
+        const latest = await loadOfflineOutbox(userId);
+        const conflictCount = latest.filter(({ status }) => status === 'conflict').length;
+        const hasNewWrites = latest.some(({ id }) => !replayedIds.has(id));
+        updateState((current) => ({
+          ...current,
+          offlinePendingCount: latest.length - conflictCount,
+          offlineConflictCount: conflictCount,
+          offlineRetryPending: result.retryPending || hasNewWrites,
+          offlineSyncStatus: conflictCount > 0 ? 'conflict' : result.hadProgress && latest.length === 0 ? 'success' : 'idle',
+        }));
+      });
+      return result.retryError;
     })();
     offlineSyncPromiseRef.current = operation;
-    void operation.finally(() => {
+    try {
+      return await operation;
+    } finally {
       if (offlineSyncPromiseRef.current === operation) offlineSyncPromiseRef.current = null;
-    });
-    return operation;
-  }, [updateOfflineQueueCounts, updateState]);
+    }
+  }, [updateState, withOfflineStorage]);
 
-  const performRefresh = useCallback(async () => {
-    const token = requireToken();
+  const performRefresh = useCallback(async (options: RefreshOptions, modeRevision: number) => {
+    const token = tokenRef.current;
+    const canRequest = () => offlineModeRevisionRef.current === modeRevision &&
+      tokenRef.current === token && (!offlineModeRef.current || options.leaveOfflineMode === true);
+    if (!canRequest()) return;
+    if (!token) throw new ApiError(401, 'SESSION_REQUIRED', '请先登录');
     try {
       const { user } = await backendApi.session(token);
-      await flushOfflineQueue(token);
-      await loadWorkspace(token, await withLocalProfileAvatar(user));
+      if (!canRequest()) return;
+      const retryError = await flushOfflineQueue(token, user.id, options.retryConflicts, canRequest);
+      if (!canRequest()) return;
+      if (options.leaveOfflineMode && retryError !== undefined) throw retryError;
+      await loadWorkspace(token, await withLocalProfileAvatar(user), {
+        canRequest,
+        leaveOfflineMode: options.leaveOfflineMode,
+      });
     } catch (error) {
-      await handleAuthorizedError(error);
+      if (canRequest()) await handleAuthorizedError(error);
     }
-  }, [flushOfflineQueue, handleAuthorizedError, loadWorkspace, requireToken]);
+  }, [flushOfflineQueue, handleAuthorizedError, loadWorkspace]);
 
-  const refresh = useCallback(() => {
+  const enqueueRefresh = useCallback((run: () => Promise<void>) => {
     pendingRefreshCountRef.current += 1;
     const operation = refreshQueueRef.current
       .catch(() => undefined)
-      .then(performRefresh);
+      .then(run);
 
     latestRefreshPromiseRef.current = operation;
     refreshQueueRef.current = operation.then(
@@ -799,12 +840,30 @@ export function AppProvider({ children }: PropsWithChildren) {
     );
 
     return operation;
-  }, [performRefresh]);
+  }, []);
+
+  const refresh = useCallback((options: RefreshOptions = {}) => {
+    if (offlineModeRef.current && !options.leaveOfflineMode) return Promise.resolve();
+    const modeRevision = offlineModeRevisionRef.current;
+    const recovery = explicitAuthAttemptRef.current === 0 && !options.leaveOfflineMode
+      ? sessionRecoveryPromiseRef.current
+      : null;
+    return enqueueRefresh(async () => {
+      await recovery;
+      await performRefresh(options, modeRevision);
+    });
+  }, [enqueueRefresh, performRefresh]);
 
   const refreshIfStale = useCallback((input: { staleAfterMs?: number } = {}) => {
+    if (offlineModeRef.current) return Promise.resolve();
+    if (hydratePromiseRef.current) return hydratePromiseRef.current;
+    if (explicitAuthAttemptRef.current === 0 && sessionRecoveryPromiseRef.current) {
+      return sessionRecoveryPromiseRef.current;
+    }
     if (pendingRefreshCountRef.current > 0 && latestRefreshPromiseRef.current) {
       return latestRefreshPromiseRef.current;
     }
+    if (stateRef.current.workspaceRefreshing) return Promise.resolve();
 
     const staleAfterMs = Math.max(0, input.staleAfterMs ?? 0);
     if (Date.now() - lastSuccessfulRefreshAtRef.current < staleAfterMs) {
@@ -815,39 +874,80 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [refresh]);
 
   const hydrate = useCallback(() => {
+    if (offlineModeRef.current || explicitAuthAttemptRef.current > 0 || sessionRecoveryPromiseRef.current) {
+      return Promise.resolve();
+    }
     if (hydratePromiseRef.current) return hydratePromiseRef.current;
 
     const operation = (async () => {
-      let cachedUser: CurrentUserAccount | null = null;
+      let restoringToken = tokenRef.current;
+      const modeRevision = offlineModeRevisionRef.current;
+      const canRestore = () => tokenRef.current === restoringToken &&
+        offlineModeRevisionRef.current === modeRevision && explicitAuthAttemptRef.current === 0;
       try {
-        const [token, storedUser] = await Promise.all([
+        const [token, cachedUser] = await Promise.all([
           loadSessionToken(),
           loadSessionUser().catch(() => null),
         ]);
-        cachedUser = storedUser;
+        if (!canRestore()) return;
         if (!token) {
-          await clearSessionUser().catch(() => undefined);
-          updateState((current) => ({ ...current, hydrated: true, online: true, sessionStatus: 'anonymous' }));
+          await withOfflineStorage(async () => {
+            if (!canRestore()) return;
+            await clearSessionUser().catch(() => undefined);
+            if (!canRestore()) return;
+            updateState((current) => ({ ...current, hydrated: true, online: true, sessionStatus: 'anonymous' }));
+          });
           return;
         }
         tokenRef.current = token;
-        const { user } = await backendApi.session(token, SESSION_RESTORE_TIMEOUT_MS);
-        await loadWorkspace(token, await withLocalProfileAvatar(user));
-      } catch (error) {
-        if (isSessionError(error)) {
-          await clearAuthentication(false);
-          return;
-        }
+        restoringToken = token;
         if (cachedUser) {
-          await restoreOfflineWorkspace(cachedUser);
+          await restoreOfflineWorkspace(cachedUser, token, { canRestore, refreshCached: true });
         } else {
-          updateState((current) => ({
-            ...current,
-            hydrated: true,
-            online: false,
-            sessionStatus: 'anonymous',
-          }));
+          updateState((current) => ({ ...current, hydrated: true, sessionStatus: 'anonymous' }));
         }
+        if (!canRestore() || offlineModeRef.current) return;
+
+        const recovery = (async () => {
+          let currentUser = cachedUser;
+          try {
+            const { user } = await backendApi.session(token, SESSION_RESTORE_TIMEOUT_MS);
+            if (!canRestore()) return;
+            if (cachedUser && user.id !== cachedUser.id) {
+              await clearAuthentication(false, true);
+              return;
+            }
+            currentUser = await withLocalProfileAvatar(user).catch(() => user);
+            if (!canRestore()) return;
+            if (!cachedUser) {
+              const verifiedUser = currentUser;
+              await withOfflineStorage(async () => {
+                if (canRestore()) await saveSessionUser(verifiedUser).catch(() => undefined);
+              });
+              await restoreOfflineWorkspace(currentUser, token, { canRestore, refreshCached: true });
+            }
+            if (!canRestore() || offlineModeRef.current) return;
+            await flushOfflineQueue(token, user.id, false, canRestore);
+            await loadWorkspace(token, currentUser, { canRequest: canRestore });
+          } catch (error) {
+            if (!canRestore()) return;
+            if (isSessionError(error)) {
+              await clearAuthentication(false, true);
+            } else if (currentUser) {
+              await restoreOfflineWorkspace(currentUser, token, { canRestore });
+            } else {
+              updateState((current) => ({ ...current, online: false }));
+            }
+          }
+        })();
+        sessionRecoveryPromiseRef.current = recovery;
+        const releaseRecovery = () => {
+          if (sessionRecoveryPromiseRef.current === recovery) sessionRecoveryPromiseRef.current = null;
+        };
+        void recovery.then(releaseRecovery, releaseRecovery);
+      } catch {
+        if (!canRestore()) return;
+        updateState((current) => ({ ...current, hydrated: true, online: false, sessionStatus: 'anonymous' }));
       }
     })();
 
@@ -857,141 +957,150 @@ export function AppProvider({ children }: PropsWithChildren) {
     };
     void operation.then(release, release);
     return operation;
-  }, [clearAuthentication, loadWorkspace, restoreOfflineWorkspace, updateState]);
+  }, [clearAuthentication, flushOfflineQueue, loadWorkspace, restoreOfflineWorkspace, updateState, withOfflineStorage]);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  const persistSignedInSession = useCallback((token: string, user: CurrentUserAccount, authAttempt: number) =>
+    withOfflineStorage(async () => {
+      const isCurrent = () => explicitAuthAttemptRef.current === authAttempt;
+      if (!isCurrent()) return false;
+      // Clear the identity before rotating the token so a partial write cannot
+      // pair a new account's token with the previous account's cached identity.
+      await clearSessionUser();
+      if (!isCurrent()) return false;
+      await saveSessionToken(token);
+      if (!isCurrent()) {
+        await clearSessionToken();
+        return false;
+      }
+      tokenRef.current = token;
+      offlineModeRef.current = false;
+      offlineOverrideRef.current = false;
+      offlineModeRevisionRef.current += 1;
+      lastSuccessfulRefreshAtRef.current = 0;
+      await saveSessionUser(user).catch(() => undefined);
+      return isCurrent();
+    }), [withOfflineStorage]);
+
+  const updateSessionUser = useCallback((token: string, user: CurrentUserAccount) =>
+    withOfflineStorage(async () => {
+      if (tokenRef.current !== token) return;
+      await saveSessionUser(user).catch(() => undefined);
+      if (tokenRef.current !== token) return;
+      updateState((current) => ({
+        ...current,
+        currentUser: user,
+        users: uniqueById([user, ...current.users]),
+        version: current.version + 1,
+      }));
+    }), [updateState, withOfflineStorage]);
 
   const actions = useMemo<AppActions>(() => ({
     hydrate,
     refresh,
     refreshIfStale,
     async setOfflineMode({ enabled }) {
-      const userId = stateRef.current.currentUserId;
-      if (!userId) throw new ApiError(401, 'SESSION_REQUIRED', '请先登录');
-      if (enabled) {
-        offlineModeRef.current = true;
-        await saveOfflineMode(userId, true);
-        updateState((current) => ({ ...current, offlineMode: true }));
+      const { currentUserId: userId, online } = stateRef.current;
+      const token = tokenRef.current;
+      if (!userId || !token) throw new ApiError(401, 'SESSION_REQUIRED', '请先登录');
+      if (!enabled) {
+        await refresh({ leaveOfflineMode: offlineModeRef.current });
         return;
       }
 
-      const network = await getNetworkStateAsync().catch(() => ({
-        isConnected: false,
-        isInternetReachable: false,
-      }));
-      if (!network.isConnected || network.isInternetReachable === false) {
-        throw new ApiError(0, 'NETWORK_UNAVAILABLE', '网络仍不可用');
-      }
-      offlineModeRef.current = false;
-      await saveOfflineMode(userId, false);
-      updateState((current) => ({ ...current, offlineMode: false }));
+      const previousMode = offlineModeRef.current;
+      const modeRevision = ++offlineModeRevisionRef.current;
+      const isCurrent = () => tokenRef.current === token &&
+        offlineModeRevisionRef.current === modeRevision;
+      offlineModeRef.current = true;
+      updateState((current) => ({ ...current, workspaceRefreshing: false, offlineMode: true, online: false }));
       try {
-        await refresh();
+        await withOfflineStorage(async () => {
+          if (isCurrent()) await saveOfflineMode(userId, true);
+        });
       } catch (error) {
-        offlineModeRef.current = true;
-        await saveOfflineMode(userId, true).catch(() => undefined);
-        updateState((current) => ({ ...current, offlineMode: true, online: false }));
+        if (isCurrent()) {
+          offlineModeRef.current = previousMode;
+          updateState((current) => ({ ...current, offlineMode: previousMode, online }));
+        }
         throw error;
       }
     },
     async retryOfflineConflicts() {
-      const userId = stateRef.current.currentUserId;
-      if (!userId) throw new ApiError(401, 'SESSION_REQUIRED', '请先登录');
-      await refresh();
-      const latest = stateRef.current;
-      if (!latest.online) throw new ApiError(0, 'NETWORK_UNAVAILABLE', '网络仍不可用');
-      const outbox = await loadOfflineOutbox(userId).catch(() => []);
-      const rebased = outbox.map((operation) => {
-        if (operation.status !== 'conflict') return operation;
-        const cabinet = latest.cabinets.find((candidate) => candidate.id === operation.cabinetId);
-        if (!cabinet) return operation;
-        if (!isOfflineWriteAllowed(latest, operation.cabinetId, userId)) return operation;
-        if ('keyId' in operation && !latest.keys.some((key) => key.id === operation.keyId)) {
-          return operation;
-        }
-        return {
-          ...operation,
-          status: 'pending' as const,
-          conflictCode: undefined,
-          input: { ...operation.input, expectedVersion: cabinet.version },
-          baseCabinetVersion: cabinet.version,
-        } as OfflineOperation;
-      });
-      const rebasedCount = rebased.filter((operation, index) => operation.status === 'pending' && outbox[index]?.status === 'conflict').length;
-      if (!rebasedCount) return;
-      await saveOfflineOutbox(userId, rebased);
-      updateState((current) => ({
-        ...current,
-        offlineSyncStatus: 'idle',
-        offlinePendingCount: rebased.filter((operation) => operation.status === 'pending').length,
-        offlineConflictCount: rebased.filter((operation) => operation.status === 'conflict').length,
-        now: new Date().toISOString(),
-      }));
-      await refresh();
+      await refresh({ retryConflicts: true });
     },
     async discardOfflineConflicts() {
       const userId = stateRef.current.currentUserId;
       if (!userId) return;
-      const outbox = await loadOfflineOutbox(userId).catch(() => []);
-      const hasConflicts = outbox.some((operation) => operation.status === 'conflict');
-      if (!hasConflicts) {
-        updateState((current) => ({ ...current, offlineSyncStatus: 'idle' }));
-        return;
-      }
-      const remaining = outbox.filter((operation) => operation.status !== 'conflict');
-      await saveOfflineOutbox(userId, remaining);
-      await updateOfflineQueueCounts(userId);
-      const serverSnapshot = await loadOfflineServerWorkspaceSnapshot(userId).catch(() => null);
-      if (serverSnapshot) {
-        let resetState = stateFromOfflineSnapshot(stateRef.current, serverSnapshot);
-        for (const pending of remaining) {
-          try {
-            resetState = applyOfflineOperation(resetState, pending).state;
-          } catch {
-            // Keep an unrelated pending operation in the queue for the next sync attempt.
-          }
-        }
+      await offlineSyncPromiseRef.current;
+      await withOfflineStorage(async () => {
+        if (stateRef.current.currentUserId !== userId) return;
+        const outbox = await loadOfflineOutbox(userId);
+        const remaining = outbox.filter((operation) => operation.status !== 'conflict');
+        if (remaining.length === outbox.length) return;
+        await saveOfflineOutbox(userId, remaining);
+        const serverSnapshot = await loadOfflineServerWorkspaceSnapshot(userId).catch(() => null);
+        const current = stateRef.current;
         const nextState: AppState = {
-          ...resetState,
-          hydrated: true,
-          currentUserId: userId,
-          currentUser: stateRef.current.currentUser,
-          sessionStatus: 'authenticated',
-          online: stateRef.current.online,
-          offlineSnapshotAt: serverSnapshot.syncedAt,
-          offlinePendingCount: remaining.filter((operation) => operation.status === 'pending').length,
+          ...(serverSnapshot ? projectPendingChanges(stateFromOfflineSnapshot(current, serverSnapshot), remaining) : current),
+          offlinePendingCount: remaining.length,
           offlineConflictCount: 0,
           offlineSyncStatus: 'idle',
           now: new Date().toISOString(),
         };
         updateState(() => nextState);
         await persistOfflineSnapshot(nextState, userId);
-      } else {
-        updateState((current) => ({ ...current, offlineSyncStatus: 'idle' }));
-      }
+      });
       await refresh().catch(() => undefined);
     },
     async signIn(input) {
+      const authAttempt = ++explicitAuthAttemptRef.current;
       const result = await backendApi.signIn(input);
-      await saveSessionToken(result.session.token);
-      tokenRef.current = result.session.token;
       const user = await withLocalProfileAvatar(result.user);
-      await saveSessionUser(user).catch(() => undefined);
-      await loadWorkspace(result.session.token, user);
+      const token = result.session.token;
+      if (!await persistSignedInSession(token, user, authAttempt)) {
+        throw new ApiError(401, 'SESSION_REQUIRED', '请先登录');
+      }
+      const modeRevision = offlineModeRevisionRef.current;
+      const canRestore = () => tokenRef.current === token &&
+        offlineModeRevisionRef.current === modeRevision && explicitAuthAttemptRef.current === authAttempt;
+      await restoreOfflineWorkspace(user, token, { canRestore, refreshCached: true });
+      if (explicitAuthAttemptRef.current !== authAttempt) {
+        throw new ApiError(401, 'SESSION_REQUIRED', '请先登录');
+      }
+      if (!canRestore() || offlineModeRef.current) return user;
+
+      const canRequest = () => canRestore() && !offlineModeRef.current;
+      const loadSignedInWorkspace = async () => {
+        if (!canRequest()) return;
+        try {
+          await flushOfflineQueue(token, user.id, false, canRequest);
+          await loadWorkspace(token, user, { canRequest });
+        } catch (error) {
+          if (canRequest()) {
+            updateState((current) => ({ ...current, workspaceRefreshing: false }));
+            await handleAuthorizedError(error);
+          }
+        }
+      };
+      void enqueueRefresh(loadSignedInWorkspace).catch(() => undefined);
       return user;
     },
     async register(input) {
+      const authAttempt = ++explicitAuthAttemptRef.current;
       const result = await backendApi.register(input);
-      await saveSessionToken(result.session.token);
-      tokenRef.current = result.session.token;
       const user = await withLocalProfileAvatar(result.user);
-      await saveSessionUser(user).catch(() => undefined);
+      if (!await persistSignedInSession(result.session.token, user, authAttempt)) {
+        throw new ApiError(401, 'SESSION_REQUIRED', '请先登录');
+      }
       await loadWorkspace(result.session.token, user);
       return user;
     },
     async signOut() {
+      const authAttempt = ++explicitAuthAttemptRef.current;
       const token = tokenRef.current;
       try {
         if (token && stateRef.current.online) {
@@ -1002,7 +1111,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           await backendApi.signOut(token);
         }
       } finally {
-        await clearAuthentication(false);
+        if (tokenRef.current === token && explicitAuthAttemptRef.current === authAttempt) await clearAuthentication(false);
       }
     },
     async markHomeGuidePrompted() {
@@ -1012,13 +1121,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           requestId: 'home-guide-prompted',
         });
         const user = await withLocalProfileAvatar(remoteUser);
-        await saveSessionUser(user).catch(() => undefined);
-        updateState((current) => ({
-          ...current,
-          currentUser: user,
-          users: uniqueById([user, ...current.users]),
-          version: current.version + 1,
-        }));
+        await updateSessionUser(token, user);
         return user;
       } catch (error) {
         return handleAuthorizedError(error);
@@ -1060,13 +1163,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         const user = localAvatarUri
           ? { ...userWithoutAvatar, avatarUri: localAvatarUri }
           : userWithoutAvatar;
-        await saveSessionUser(user).catch(() => undefined);
-        updateState((current) => ({
-          ...current,
-          currentUser: user,
-          users: uniqueById([user, ...current.users]),
-          version: current.version + 1,
-        }));
+        await updateSessionUser(token, user);
         return user;
       } catch (error) {
         return handleAuthorizedError(error);
@@ -1077,13 +1174,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       try {
         const remoteUser = await backendApi.updateEmail(token, input);
         const user = await withLocalProfileAvatar(remoteUser);
-        await saveSessionUser(user).catch(() => undefined);
-        updateState((current) => ({
-          ...current,
-          currentUser: user,
-          users: uniqueById([user, ...current.users]),
-          version: current.version + 1,
-        }));
+        await updateSessionUser(token, user);
         return user;
       } catch (error) {
         return handleAuthorizedError(error);
@@ -1285,7 +1376,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         expectedVersion: input.expectedVersion ?? cabinet?.version,
       };
       if (
-        (offlineOverrideRef.current || offlineModeRef.current || !current.online) &&
+        (offlineOverrideRef.current || offlineModeRef.current || !current.online || current.offlineRetryPending) &&
         userId &&
         cabinet &&
         isOfflineWriteAllowed(current, cabinetId, userId)
@@ -1348,7 +1439,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ...(input.expectedVersion === undefined && cabinet ? { expectedVersion: cabinet.version } : {}),
       };
       if (
-        (offlineOverrideRef.current || offlineModeRef.current || !current.online) &&
+        (offlineOverrideRef.current || offlineModeRef.current || !current.online || current.offlineRetryPending) &&
         userId &&
         cabinet &&
         isOfflineWriteAllowed(current, cabinetId, userId)
@@ -1418,7 +1509,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ...(input.expectedVersion === undefined && cabinet ? { expectedVersion: cabinet.version } : {}),
       };
       const canQueue = Boolean(
-        (offlineOverrideRef.current || offlineModeRef.current || !current.online) &&
+        (offlineOverrideRef.current || offlineModeRef.current || !current.online || current.offlineRetryPending) &&
         userId &&
         cabinet &&
         isOfflineWriteAllowed(current, cabinetId, userId),
@@ -1469,7 +1560,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ...(input.expectedVersion === undefined && cabinet ? { expectedVersion: cabinet.version } : {}),
       };
       const canQueue = Boolean(
-        (offlineOverrideRef.current || offlineModeRef.current || !current.online) &&
+        (offlineOverrideRef.current || offlineModeRef.current || !current.online || current.offlineRetryPending) &&
         userId &&
         key &&
         cabinet &&
@@ -1523,7 +1614,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ...(input.expectedVersion === undefined && cabinet ? { expectedVersion: cabinet.version } : {}),
       };
       const canQueue = Boolean(
-        (offlineOverrideRef.current || offlineModeRef.current || !current.online) &&
+        (offlineOverrideRef.current || offlineModeRef.current || !current.online || current.offlineRetryPending) &&
         userId &&
         key &&
         cabinet &&
@@ -1576,7 +1667,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ...(input.expectedVersion === undefined && cabinet ? { expectedVersion: cabinet.version } : {}),
       };
       const canQueue = Boolean(
-        (offlineOverrideRef.current || offlineModeRef.current || !current.online) &&
+        (offlineOverrideRef.current || offlineModeRef.current || !current.online || current.offlineRetryPending) &&
         userId &&
         key &&
         cabinet &&
@@ -1624,13 +1715,16 @@ export function AppProvider({ children }: PropsWithChildren) {
       const userId = current.currentUserId;
       const key = current.keys.find((candidate) => candidate.id === keyId);
       const cabinet = key ? current.cabinets.find((candidate) => candidate.id === key.cabinetId) : undefined;
+      const loanId = input.loanId ?? current.loans.find((loan) => loan.keyId === keyId && loan.status === 'active')?.id;
+      if (!loanId) throw new ApiError(409, 'NO_ACTIVE_LOAN', '该钥匙没有正在进行的借用');
       const offlineInput: ReturnKeyRequest = {
         ...input,
+        loanId,
         requestId: input.requestId ?? offlineOperationId('return'),
         ...(input.expectedVersion === undefined && cabinet ? { expectedVersion: cabinet.version } : {}),
       };
       const canQueue = Boolean(
-        (offlineOverrideRef.current || offlineModeRef.current || !current.online) &&
+        (offlineOverrideRef.current || offlineModeRef.current || !current.online || current.offlineRetryPending) &&
         userId &&
         key &&
         cabinet &&
@@ -1683,7 +1777,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ...(input.expectedVersion === undefined && cabinet ? { expectedVersion: cabinet.version } : {}),
       };
       if (
-        (offlineOverrideRef.current || offlineModeRef.current || !current.online) &&
+        (offlineOverrideRef.current || offlineModeRef.current || !current.online || current.offlineRetryPending) &&
         userId &&
         cabinet &&
         isOfflineWriteAllowed(current, cabinetId, userId)
@@ -1724,6 +1818,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       }
     },
     async setOnline({ online }) {
+      if (offlineModeRef.current) return;
       offlineOverrideRef.current = !online;
       updateState((current) => ({ ...current, online, now: new Date().toISOString() }));
       if (online && tokenRef.current) await refresh();
@@ -1731,15 +1826,20 @@ export function AppProvider({ children }: PropsWithChildren) {
   }), [
     clearAuthentication,
     enqueueOfflineOperation,
+    enqueueRefresh,
+    flushOfflineQueue,
     handleAuthorizedError,
     hydrate,
     loadWorkspace,
     persistOfflineSnapshot,
+    persistSignedInSession,
     refresh,
     refreshIfStale,
     requireToken,
+    restoreOfflineWorkspace,
+    updateSessionUser,
     updateState,
-    updateOfflineQueueCounts,
+    withOfflineStorage,
   ]);
 
   const selectors = useMemo(() => createAppSelectors(state), [state]);

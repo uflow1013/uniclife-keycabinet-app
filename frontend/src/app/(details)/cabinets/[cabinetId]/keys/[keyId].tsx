@@ -6,7 +6,7 @@ import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { AppText } from '@/components/ui/app-text';
 import { Pill } from '@/components/ui/pill';
 import { usePrototypeDialog } from '@/features/cabinet-prototype/components/prototype-dialog';
-import { ActionButton, FormField, Notice, ScreenHeader, SectionCard, SectionTitle, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
+import { ActionButton, FormField, ScreenHeader, SectionCard, SectionTitle, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
 import { maskContact, usePrototypeApp } from '@/features/cabinet-prototype/use-prototype-app';
 import { TranslationKey, useTranslation } from '@/i18n';
 
@@ -49,7 +49,7 @@ export default function KeyDetailRoute() {
   }
 
   const statusTone = key.status === 'available' ? 'green' : key.status === 'overdue' ? 'red' : 'orange';
-  const offlineWriteAllowed = app.offlineWritableCabinetIds.includes(cabinetId);
+  const offlineActionsBlocked = app.isOffline && !app.offlineWritableCabinetIds.includes(cabinetId);
   const dirty = name.trim() !== key.name || note.trim() !== key.note;
 
   const update = async () => {
@@ -87,7 +87,7 @@ export default function KeyDetailRoute() {
     if (!confirmed) return;
     setBusy(true);
     try {
-      await app.returnKey({ cabinetId, keyId: key.id, returnedAt });
+      await app.returnKey({ cabinetId, keyId: key.id, loanId: loan.id, returnedAt });
       await confirmation.present({
         title: t(trKey('loan.returnedTitle')),
         description: t(trKey('loan.returnedDescription')),
@@ -146,7 +146,7 @@ export default function KeyDetailRoute() {
   };
 
   const primaryAction = key.status === 'available' ? null : (
-    <ActionButton disabled={busy || (app.isOffline && !offlineWriteAllowed)} icon="return" label={t(trKey('loan.returnAction'))} onPress={() => void returnKey()} />
+    <ActionButton disabled={busy || offlineActionsBlocked} icon="return" label={t(trKey('loan.returnAction'))} onPress={() => void returnKey()} />
   );
 
   return (
@@ -164,7 +164,6 @@ export default function KeyDetailRoute() {
 
       <View className="mx-auto min-w-0 w-full max-w-content flex-1 px-screen pb-screen pt-screen">
         <ScrollView className="min-w-0 flex-1" contentContainerClassName="gap-4 pb-4" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {app.isOffline ? <Notice description={offlineWriteAllowed ? t('common.offlineSingleUser') : t('common.offlineSharedReadOnly')} title={t(trKey('key.offlineTitle'))} tone="warning" /> : null}
           {key.activeLoan ? (
             <SectionCard>
               <SectionTitle title={t(trKey('loan.activeDetailTitle'))} />
@@ -189,9 +188,12 @@ export default function KeyDetailRoute() {
               <>
                 <FormField label={t(trKey('key.nameLabel'))} onChangeText={setName} placeholder={t(trKey('key.namePlaceholder'))} value={name} />
                 <FormField label={t(trKey('key.noteLabel'))} multiline onChangeText={setNote} placeholder={t(trKey('key.notePlaceholder'))} value={note} />
-                <ActionButton disabled={!dirty || busy || (app.isOffline && !offlineWriteAllowed)} icon="settings" label={busy ? t(trKey('key.saving')) : t(trKey('key.saveChanges'))} onPress={() => void update()} tone="neutral" />
+                {offlineActionsBlocked ? (
+                  <AppText variant="caption" tone="muted">{t('common.offlineSharedReadOnly')}</AppText>
+                ) : null}
+                <ActionButton disabled={!dirty || busy || offlineActionsBlocked} icon="settings" label={busy ? t(trKey('key.saving')) : t(trKey('key.saveChanges'))} onPress={() => void update()} tone="neutral" />
                 <ActionButton
-                  disabled={busy || (app.isOffline && !offlineWriteAllowed)}
+                  disabled={busy || offlineActionsBlocked}
                   icon="error"
                   label={t(trKey('key.deleteAction'))}
                   onPress={() => void deleteKey()}
@@ -206,7 +208,12 @@ export default function KeyDetailRoute() {
 
       {primaryAction ? (
         <View className="border-t border-line bg-background">
-          <View className="mx-auto w-full max-w-content px-screen py-3">{primaryAction}</View>
+          <View className="mx-auto w-full max-w-content gap-2 px-screen py-3">
+            {key.activeLoan && offlineActionsBlocked ? (
+              <AppText variant="caption" tone="muted">{t('common.offlineSharedReadOnly')}</AppText>
+            ) : null}
+            {primaryAction}
+          </View>
         </View>
       ) : null}
     </SafeAreaView>

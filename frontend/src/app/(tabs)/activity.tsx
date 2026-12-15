@@ -12,7 +12,7 @@ import { ActivityTimelineItem } from '@/features/activity/components/activity-ti
 import { useActivityPagination } from '@/features/activity/use-activity-pagination';
 import { PrototypeEventEmpty } from '@/features/cabinet-prototype/components/event-list';
 import { useAppRefresh } from '@/features/app-refresh/use-app-refresh';
-import { FilterChip, Notice, SectionCard, SectionTitle, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
+import { FilterChip, SectionCard, SectionTitle, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
 import { CabinetEventKind } from '@/features/cabinet-prototype/types';
 import { usePrototypeApp } from '@/features/cabinet-prototype/use-prototype-app';
 import { TranslationKey, useTranslation } from '@/i18n';
@@ -104,8 +104,6 @@ export default function ActivityRoute() {
         ) : <PrototypeEventEmpty label={t(trKey('activity.emptyFiltered'))} />}
         ListHeaderComponent={(
           <View className="gap-section">
-            {app.isOffline ? <Notice description={t(trKey('activity.offlineDescription'))} title={t(trKey('activity.offlineTitle'))} tone="warning" /> : null}
-
             <Pressable
               accessibilityRole="button"
               className={`flex-row items-center gap-3 rounded-card border px-4 py-3.5 active:opacity-70 ${kind === 'borrowed' ? 'border-brand bg-brand-soft' : 'border-line bg-surface'}`}

@@ -167,6 +167,11 @@ export const addKeyRequestSchema = writeOptionsSchema.extend({
   name: z.string().trim().min(1).max(128),
   note: z.string().trim().max(1000).default(''),
 });
+export const keyOperationResultQuerySchema = z.object({ requestId: requestIdSchema });
+export const keyCreationResultSchema = z.object({ keyId: entityIdSchema });
+export const loanCheckoutResultSchema = keyCreationResultSchema.extend({
+  loanId: entityIdSchema,
+});
 export const updateKeyRequestSchema = writeOptionsSchema.extend({
   name: z.string().trim().min(1).max(128).optional(),
   note: z.string().trim().max(1000).optional(),
@@ -182,6 +187,7 @@ export const checkoutKeyRequestSchema = writeOptionsSchema.extend({
 });
 export const returnKeyRequestSchema = writeOptionsSchema.extend({
   requestId: requestIdSchema,
+  loanId: entityIdSchema.optional(),
   returnedAt: isoDateSchema.optional(),
 });
 
@@ -214,6 +220,8 @@ export type TransferCabinetSuperAdminRequest = z.infer<
   typeof transferCabinetSuperAdminRequestSchema
 >;
 export type AddKeyRequest = z.infer<typeof addKeyRequestSchema>;
+export type KeyCreationResult = z.infer<typeof keyCreationResultSchema>;
+export type LoanCheckoutResult = z.infer<typeof loanCheckoutResultSchema>;
 export type UpdateKeyRequest = z.infer<typeof updateKeyRequestSchema>;
 export type CheckoutKeyRequest = z.infer<typeof checkoutKeyRequestSchema>;
 export type ReturnKeyRequest = z.infer<typeof returnKeyRequestSchema>;

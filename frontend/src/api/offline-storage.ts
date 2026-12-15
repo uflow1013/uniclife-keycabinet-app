@@ -136,7 +136,11 @@ const operationSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-const operationsSchema = z.array(operationSchema);
+const operationsSchema = z.array(z.unknown());
+
+export function validateOfflineOperation(operation: OfflineOperation): OfflineOperation {
+  return operationSchema.parse(operation);
+}
 
 function accountKey(prefix: string, userId: string): string {
   return `uniclife.${prefix}.v1.${encodeURIComponent(userId)}`;
@@ -205,7 +209,11 @@ export async function clearOfflineWorkspace(userId: string): Promise<void> {
 
 export async function loadOfflineOutbox(userId: string): Promise<OfflineOperation[]> {
   const raw = await AsyncStorage.getItem(accountKey('offline-outbox', userId));
-  return parseJson(raw, operationsSchema) ?? [];
+  const operations = parseJson(raw, operationsSchema) ?? [];
+  return operations.flatMap((operation) => {
+    const parsed = operationSchema.safeParse(operation);
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 export async function saveOfflineOutbox(

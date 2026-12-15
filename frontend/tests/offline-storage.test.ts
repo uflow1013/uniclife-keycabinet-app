@@ -73,6 +73,30 @@ describe('offline workspace storage', () => {
     await expect(loadOfflineOutbox('bad-user')).resolves.toEqual([]);
   });
 
+  it('loads valid operations in order when a legacy queue also contains invalid entries', async () => {
+    const nextOperation: OfflineOperation = {
+      ...operation,
+      id: 'offline-return-12345678',
+      type: 'return',
+      input: {
+        requestId: 'offline-return-12345678',
+        expectedVersion: 5,
+        loanId: 'local-loan-offline-checkout-12345678',
+      },
+    };
+    const invalidOperation = {
+      ...operation,
+      id: 'offline-malformed-12345678',
+      input: { ...operation.input, borrowerName: '' },
+    };
+    await AsyncStorage.setItem(
+      'uniclife.offline-outbox.v1.user-offline',
+      JSON.stringify([operation, invalidOperation, nextOperation]),
+    );
+
+    await expect(loadOfflineOutbox('user-offline')).resolves.toEqual([operation, nextOperation]);
+  });
+
   it('clears both cached data and pending operations for an account', async () => {
     await saveOfflineWorkspaceSnapshot('user-offline', snapshot);
     await saveOfflineServerWorkspaceSnapshot('user-offline', snapshot);
@@ -93,5 +117,27 @@ describe('offline workspace storage', () => {
 
     await clearOfflineWorkspace('user-offline');
     await expect(loadOfflineMode('user-offline')).resolves.toBe(false);
+  });
+
+  it('preserves a return loan identity while still reading older returns without it', async () => {
+    const olderReturn: OfflineOperation = {
+      ...operation,
+      id: 'offline-return-legacy',
+      type: 'return',
+      input: { requestId: 'offline-return-legacy', expectedVersion: 4 },
+    };
+    const guardedReturn: OfflineOperation = {
+      ...olderReturn,
+      id: 'offline-return-guarded',
+      input: {
+        ...olderReturn.input,
+        requestId: 'offline-return-guarded',
+        loanId: 'local-loan-offline-checkout-12345678',
+      },
+    };
+
+    await saveOfflineOutbox('user-offline', [olderReturn, guardedReturn]);
+
+    await expect(loadOfflineOutbox('user-offline')).resolves.toEqual([olderReturn, guardedReturn]);
   });
 });

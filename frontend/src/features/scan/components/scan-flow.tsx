@@ -394,7 +394,11 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
 
   const retryNetwork = async () => {
     try {
-      await actions.refreshIfStale();
+      if (state.offlineMode) {
+        await actions.setOfflineMode({ enabled: false });
+      } else {
+        await actions.refreshIfStale();
+      }
       recoverScanner();
     } catch (error) {
       setErrorKind(classifyError(error));
@@ -625,7 +629,12 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
   } else if ((!state.online && !errorKind) || errorKind === 'offline') {
     mainContent = (
       <StatePanel
-        action={<ActionButton label={t('common.retry')} onPress={() => void retryNetwork()} />}
+        action={
+          <ActionButton
+            label={t(state.offlineMode ? 'common.offlineUseSwitch' : 'common.retry')}
+            onPress={() => void retryNetwork()}
+          />
+        }
         description={t('scan.offlineDescription')}
         icon="error"
         title={t('scan.offlineTitle')}
@@ -797,8 +806,11 @@ export function ScanFlow({ mode, sample = false }: { mode: ScanMode; sample?: bo
       className="flex-1 bg-background">
       <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
         <View className="bg-background">
-          <View className="mx-auto w-full max-w-content px-screen py-3">
+          <View className="mx-auto w-full max-w-content gap-2 px-screen py-3">
             <ScreenHeader onBack={() => router.back()} title={t('scan.title')} />
+            {state.hydrated && state.online && !sessionUnavailable && !resolution && !errorKind ? (
+              <AppText variant="caption" tone="muted">{t('scan.networkRequired')}</AppText>
+            ) : null}
           </View>
         </View>
 

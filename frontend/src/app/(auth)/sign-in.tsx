@@ -1,6 +1,6 @@
 import { Href, router } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Keyboard, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import {
@@ -17,7 +17,7 @@ import {
   useAuthActions,
 } from '@/features/auth/use-auth-actions';
 import { localPasswordResetEnabled } from '@/config/developer';
-import { useTranslation } from '@/i18n';
+import { type TranslationKey, useTranslation } from '@/i18n';
 
 const signUpRoute = '/(auth)/sign-up' as Href;
 const forgotPasswordRoute = '/(auth)/forgot-password' as Href;
@@ -30,29 +30,37 @@ export default function SignInRoute() {
   const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [requestError, setRequestError] = useState('');
+  const [requestError, setRequestError] = useState<TranslationKey | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitting = useRef(false);
+  const errorKey = requestError ?? (online ? null : 'auth.signIn.networkRequired');
 
   async function submit() {
+    if (submitting.current) return;
+
     const nextEmail = normalizeEmail(email);
     const nextEmailError = isValidEmail(nextEmail) ? '' : t('auth.validation.email');
     const nextPasswordError = password ? '' : t('auth.validation.passwordRequired');
 
     setEmailError(nextEmailError);
     setPasswordError(nextPasswordError);
-    setRequestError('');
+    setRequestError(null);
 
     if (nextEmailError || nextPasswordError) {
       return;
     }
 
+    submitting.current = true;
     setIsSubmitting(true);
+    Keyboard.dismiss();
     try {
       await actions.signIn({ email: nextEmail, password });
       router.replace(homeRoute);
     } catch (error) {
-      setRequestError(t(authErrorKey(error)));
+      const authKey = authErrorKey(error);
+      setRequestError(authKey === 'auth.errors.offline' ? 'auth.signIn.networkRequired' : authKey);
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   }
@@ -109,11 +117,7 @@ export default function SignInRoute() {
         />
       ) : null}
 
-      {requestError ? (
-        <AuthErrorNotice text={requestError} />
-      ) : !online ? (
-        <AuthErrorNotice text={t('auth.errors.offline')} />
-      ) : null}
+      {errorKey ? <AuthErrorNotice text={t(errorKey)} /> : null}
 
       <AuthPrimaryButton
         busy={isSubmitting}

@@ -118,7 +118,7 @@ export type PrototypeActions = {
   deleteKey(input: { keyId: string }): Promise<void>;
   renameCabinet(input: { cabinetId: string; name: string }): Promise<void>;
   checkoutKey(input: CheckoutInput): Promise<void>;
-  returnKey(input: { cabinetId: string; keyId: string; returnedAt?: string }): Promise<void>;
+  returnKey(input: { cabinetId: string; keyId: string; loanId: string; returnedAt?: string }): Promise<void>;
   removeMember(input: { cabinetId: string; membershipId: string }): Promise<void>;
   transferSuperAdmin(input: { cabinetId: string; membershipId: string }): Promise<void>;
   deleteAllKeys(input: { cabinetId: string }): Promise<void>;

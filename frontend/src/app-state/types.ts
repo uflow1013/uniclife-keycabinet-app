@@ -40,6 +40,7 @@ export type OfflineSyncStatus = 'idle' | 'syncing' | 'success' | 'conflict';
 
 export type AppState = {
   hydrated: boolean;
+  workspaceRefreshing: boolean;
   currentUserId: string | null;
   currentUser: CurrentUserAccount | null;
   sessionStatus: SessionStatus;
@@ -49,6 +50,7 @@ export type AppState = {
   offlineSnapshotAt: string | null;
   offlinePendingCount: number;
   offlineConflictCount: number;
+  offlineRetryPending: boolean;
   now: string;
   version: number;
   users: UserAccount[];
@@ -152,7 +154,7 @@ export type AppActions = {
     } & WriteOptions,
   ): Promise<{ key: Key; event: CabinetEvent }>;
   returnKey(
-    input: { keyId: string; returnedAt?: string } & WriteOptions,
+    input: { keyId: string; loanId?: string; returnedAt?: string } & WriteOptions,
   ): Promise<{ key: Key; event: CabinetEvent }>;
   deleteCabinetKeys(
     input: { cabinetId: string } & WriteOptions,

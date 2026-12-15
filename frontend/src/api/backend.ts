@@ -14,7 +14,9 @@ import type {
   InitializeCabinetRequest,
   JoinCabinetRequest,
   Key,
+  KeyCreationResult,
   Loan,
+  LoanCheckoutResult,
   PushTokenRequest,
   RegisterRequest,
   ReturnKeyRequest,
@@ -185,6 +187,16 @@ export const backendApi = {
     `/cabinets/${encodeURIComponent(cabinetId)}/keys`,
     { ...json('POST', input), token },
   ),
+  getKeyCreationResult: (token: string, cabinetId: string, requestId: string) =>
+    callApi<KeyCreationResult>(
+      `/cabinets/${encodeURIComponent(cabinetId)}/keys/creation-result?requestId=${encodeURIComponent(requestId)}`,
+      { token },
+    ),
+  getCheckoutResult: (token: string, cabinetId: string, requestId: string) =>
+    callApi<LoanCheckoutResult>(
+      `/cabinets/${encodeURIComponent(cabinetId)}/loans/checkout-result?requestId=${encodeURIComponent(requestId)}`,
+      { token },
+    ),
   updateKey: (token: string, keyId: string, input: UpdateKeyRequest) =>
     callApi<{ key: Key; cabinetVersion: number }>(
       `/keys/${encodeURIComponent(keyId)}`,

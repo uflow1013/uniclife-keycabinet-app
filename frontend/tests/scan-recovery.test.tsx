@@ -10,12 +10,14 @@ const mockResolve = jest.fn();
 const mockInitialize = jest.fn();
 const mockJoin = jest.fn();
 const mockRefresh = jest.fn();
+const mockSetOfflineMode = jest.fn();
 const mockLaunchScanner = jest.fn();
 const mockDismissScanner = jest.fn();
 const mockScannerSubscriptionRemove = jest.fn();
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 const originalPlatformOS = Platform.OS;
 let mockOnline = true;
+let mockOfflineMode = false;
 let mockModernScannerAvailable = false;
 let mockModernScannerListener: ((event: { data: string }) => void) | undefined;
 const mockActions = {
@@ -23,12 +25,19 @@ const mockActions = {
   initializeCabinet: mockInitialize,
   joinCabinet: mockJoin,
   refreshIfStale: mockRefresh,
+  setOfflineMode: mockSetOfflineMode,
 };
 jest.mock('@/app-state', () => ({
   useApp: () => ({
     actions: mockActions,
     currentUser: { id: 'test-user' },
-    state: { hydrated: true, online: mockOnline, sessionStatus: 'authenticated', qrs: [] },
+    state: {
+      hydrated: true,
+      online: mockOnline,
+      offlineMode: mockOfflineMode,
+      sessionStatus: 'authenticated',
+      qrs: [],
+    },
   }),
 }));
 jest.mock('@/api/config', () => ({ apiConfig: { baseUrl: 'https://example.com/api/v1' } }));
@@ -68,7 +77,9 @@ beforeEach(() => {
   mockInitialize.mockReset();
   mockJoin.mockReset();
   mockRefresh.mockReset();
+  mockSetOfflineMode.mockReset();
   mockOnline = true;
+  mockOfflineMode = false;
   mockModernScannerAvailable = false;
   mockModernScannerListener = undefined;
   mockLaunchScanner.mockResolvedValue(undefined);
@@ -81,6 +92,7 @@ beforeEach(() => {
   mockInitialize.mockResolvedValue({});
   mockJoin.mockResolvedValue({});
   mockRefresh.mockResolvedValue(undefined);
+  mockSetOfflineMode.mockResolvedValue(undefined);
 });
 
 async function scan(screen: Awaited<ReturnType<typeof render>>, code = mockCode) {
@@ -109,6 +121,7 @@ it('uses the native system scanner first when it is available on iOS', async () 
   const screen = await render(<ScanFlow mode="initialize" />);
 
   expect(screen.queryByTestId('product-qr-camera')).toBeNull();
+  expect(screen.getByText('scan.networkRequired')).toBeTruthy();
   expect(screen.getByText('scan.systemScannerTitle')).toBeTruthy();
   await act(async () => {
     await Promise.resolve();
@@ -292,6 +305,28 @@ it.each(['OFFLINE', 'REQUEST_TIMEOUT'])('shows network recovery only for the net
   expect(screen.queryByText('scan.invalidTitle')).toBeNull();
   expect(screen.queryByText('scan.actionFailed')).toBeNull();
 });
+
+it.each(['auto', 'initialize', 'join'] as const)(
+  'prompts to reconnect before opening the scanner for %s in explicit offline mode',
+  async (mode) => {
+    mockOnline = false;
+    mockOfflineMode = true;
+    mockModernScannerAvailable = true;
+    const screen = await render(<ScanFlow mode={mode} />);
+
+    expect(screen.getByText('scan.offlineDescription')).toBeTruthy();
+    expect(screen.queryByText('scan.networkRequired')).toBeNull();
+    expect(screen.queryByTestId('product-qr-camera')).toBeNull();
+    expect(screen.queryByText('scan.chooseQrImage')).toBeNull();
+    expect(mockLaunchScanner).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'common.offlineUseSwitch' }));
+
+    expect(mockSetOfflineMode).toHaveBeenCalledWith({ enabled: false });
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockResolve).not.toHaveBeenCalled();
+  },
+);
 
 it.each(['SESSION_REQUIRED', 'SESSION_EXPIRED', 'UNAUTHORIZED'])('requests sign-in for an unauthorized lookup: %s', async (code) => {
   mockResolve.mockRejectedValueOnce(new ApiError(401, code, 'unauthorized'));

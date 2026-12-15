@@ -11,7 +11,6 @@ import { usePrototypeDialog } from '@/features/cabinet-prototype/components/prot
 import { SearchInput, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
 import { CabinetView, KeyView } from '@/features/cabinet-prototype/types';
 import { usePrototypeApp } from '@/features/cabinet-prototype/use-prototype-app';
-import { OfflineModeBadge, OfflineSyncBanner } from '@/features/app-refresh/offline-sync-banner';
 import { TranslationKey, useTranslation } from '@/i18n';
 
 const trKey = (key: string) => key as TranslationKey;
@@ -74,6 +73,8 @@ export function BorrowedKeysScreen() {
     const keys = filteredKeys.filter((key) => key.cabinetId === cabinet.id);
     return keys.length ? [{ cabinet, title: cabinet.name, data: keys }] : [];
   }), [app.cabinets, filteredKeys]);
+  const hasBlockedReturns = !app.isLoading && app.isOffline &&
+    sections.some(({ cabinet }) => !app.offlineWritableCabinetIds.includes(cabinet.id));
   const selectedCabinet = app.cabinets.find((cabinet) => cabinet.id === cabinetId);
   const timeLabel = time === 'custom'
     ? t(trKey('borrowed.time.customValue'), {
@@ -103,7 +104,7 @@ export function BorrowedKeysScreen() {
 
     setBusyKeyId(key.id);
     try {
-      await app.returnKey({ cabinetId: key.cabinetId, keyId: key.id, returnedAt });
+      await app.returnKey({ cabinetId: key.cabinetId, keyId: key.id, loanId: loan.id, returnedAt });
       await confirmation.present({
         title: t(trKey('loan.returnedTitle')),
         description: t(trKey('loan.returnedDescription')),
@@ -132,7 +133,6 @@ export function BorrowedKeysScreen() {
           <AppIcon name="back" size={23} tone="brand" />
         </Pressable>
         <SearchInput onChangeText={setQuery} placeholder={t(trKey('borrowed.searchPlaceholder'))} value={query} />
-        <OfflineModeBadge />
       </View>
 
       <ScrollView
@@ -180,10 +180,10 @@ export function BorrowedKeysScreen() {
               />
             </View>
           )}
-          ListHeaderComponent={app.isOffline || app.offlinePendingCount > 0 || app.offlineConflictCount > 0 || app.offlineSyncStatus !== 'idle' ? (
-            <View className="px-screen pb-2 pt-2">
-              <OfflineSyncBanner compact />
-            </View>
+          ListHeaderComponent={hasBlockedReturns ? (
+            <AppText className="px-screen pb-2" variant="caption" tone="muted">
+              {t('common.offlineSharedReadOnly')}
+            </AppText>
           ) : null}
           renderItem={({ item }) => (
             <View className="px-screen pb-2">
