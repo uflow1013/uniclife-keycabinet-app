@@ -188,7 +188,7 @@ export const fr = {
     invalidDate: 'Saisissez une date et une heure valides.', dueAfterCheckout: 'La date de retour prévue doit être postérieure à l’emprunt.',
     personalDataTitle: 'Données personnelles', personalDataDescription: 'Confirmez que vous êtes autorisé à enregistrer les coordonnées de l’emprunteur. Elles sont facultatives et masquées par défaut.',
     auditNoticeTitle: 'Opération partagée et tracée', auditNoticeDescription: 'La validation crée un emprunt et ajoute un événement visible par tous les comptes associés.',
-    confirmCheckout: 'Confirmer l’emprunt', submitting: 'Enregistrement…', checkedOutTitle: 'Clé empruntée', checkedOutDescription: 'L’état de la clé et son historique ont été mis à jour.', done: 'Terminé',
+    confirmCheckout: 'Confirmer l’emprunt', submitting: 'Enregistrement…', submittingDescription: 'Vous pouvez revenir en arrière pendant le traitement. Consultez l’état de la clé dans l’armoire.', checkedOutTitle: 'Clé empruntée', checkedOutDescription: 'L’état de la clé et son historique ont été mis à jour.', done: 'Terminé',
     returnTitle: 'Restituer cette clé ?', returnDescription: 'Confirmez que %{key} a bien été remise à son emplacement.', cancel: 'Annuler',
     confirmReturn: 'Confirmer le retour', returnedTitle: 'Clé restituée', returnedDescription: 'L’emprunt est clôturé et le retour a été ajouté au journal d’activité.',
     activeTitle: 'Emprunt en cours', activeDescription: '%{borrower} · retour prévu le %{date}', activeDetailTitle: 'Emprunt en cours',

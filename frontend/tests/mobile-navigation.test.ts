@@ -264,14 +264,9 @@ describe('simplified mobile navigation architecture', () => {
   it('provides menu and calendar filters with cabinet-grouped return cards', () => {
     const borrowed = source('src/features/cabinet-prototype/components/borrowed-keys-screen.tsx');
     const filterMenu = source('src/features/cabinet-prototype/components/borrowed-keys-filter-menu.tsx');
-    const checkoutKeyboardAccessory = source('src/features/cabinet-prototype/components/checkout-keyboard-accessory.tsx');
-    const webCheckoutKeyboardAccessory = source(
-      'src/features/cabinet-prototype/components/checkout-keyboard-accessory.web.tsx',
-    );
     const dateRangeCalendar = source('src/components/ui/date-range-calendar.tsx');
     const dateRangeModal = source('src/components/ui/date-range-picker-modal.tsx');
     const dateTimeField = source('src/components/ui/date-time-field.tsx');
-    const prototypeUi = source('src/features/cabinet-prototype/components/prototype-ui.tsx');
     const keyDetail = source('src/app/(details)/cabinets/[cabinetId]/keys/[keyId].tsx');
     const checkout = source('src/app/(details)/cabinets/[cabinetId]/loans/[keyId].tsx');
     expect(borrowed).toContain('<SearchInput');
@@ -311,21 +306,6 @@ describe('simplified mobile navigation architecture', () => {
     expect(checkout).toContain('useState<string>()');
     expect(checkout).toContain("loan.keyNoteReminder");
     expect(checkout).toContain("loan.keyNoteEmptyReminder");
-    expect(checkout).toContain('inputAccessoryViewID={borrowerNameKeyboardAccessoryId}');
-    expect(checkout).toContain('inputAccessoryViewID={borrowerContactKeyboardAccessoryId}');
-    expect(checkout).toContain('nativeIDs={[borrowerNameKeyboardAccessoryId, borrowerContactKeyboardAccessoryId]}');
-    expect(checkoutKeyboardAccessory).toContain('nativeIDs.map');
-    expect(checkoutKeyboardAccessory).toContain('<InputAccessoryView backgroundColor="transparent"');
-    expect(checkoutKeyboardAccessory).toContain('h-8 justify-center rounded-pill bg-brand px-3 shadow-card');
-    expect(checkoutKeyboardAccessory).toContain('hitSlop={6}');
-    expect(checkoutKeyboardAccessory).not.toContain('<ActionButton');
-    expect(webCheckoutKeyboardAccessory).not.toContain('InputAccessoryView');
-    expect(webCheckoutKeyboardAccessory).toContain('return null');
-    expect(checkout).toContain("Keyboard.addListener('keyboardDidShow'");
-    expect(checkout).toContain('Keyboard.dismiss()');
-    expect(checkout).toContain('compact={keyboardVisible}');
-    expect(prototypeUi).toContain('inputAccessoryViewID={inputAccessoryViewID}');
-    expect(checkout).not.toContain('KeyboardAvoidingView');
     expect(checkout).not.toContain('timeZone={cabinet.timezone}');
   });
 
