@@ -95,7 +95,7 @@ const operationBaseSchema = z.object({
   baseCabinetVersion: z.number().int().nonnegative(),
   status: z.enum(['pending', 'conflict']),
   conflictCode: z.string().min(1).max(128).optional(),
-});
+}).strict();
 
 const operationSchema = z.discriminatedUnion('type', [
   operationBaseSchema.extend({
@@ -136,7 +136,30 @@ const operationSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-const operationsSchema = z.array(z.unknown());
+const operationsSchema = z.array(operationSchema);
+
+export class OfflineOutboxBlockedError extends Error {
+  readonly code = 'OFFLINE_OUTBOX_BLOCKED';
+}
+
+function parseOutbox(userId: string, raw: string): OfflineOperation[] {
+  const source = JSON.parse(raw);
+  const parsed = operationsSchema.safeParse(source);
+  if (!parsed.success) throw new OfflineOutboxBlockedError();
+  const ids = new Set<string>();
+  for (const [index, operation] of parsed.data.entries()) {
+    // Shared request schemas strip unknown fields. A newer client may require
+    // those fields, so never replay or rewrite a reduced version of the input.
+    const lostInput = Object.keys(source[index].input).some((key) =>
+      !Object.prototype.hasOwnProperty.call(operation.input, key));
+    if (lostInput || operation.actorUserId !== userId || operation.input.requestId !== operation.id ||
+        ids.has(operation.id)) {
+      throw new OfflineOutboxBlockedError();
+    }
+    ids.add(operation.id);
+  }
+  return parsed.data;
+}
 
 export function validateOfflineOperation(operation: OfflineOperation): OfflineOperation {
   return operationSchema.parse(operation);
@@ -208,22 +231,24 @@ export async function clearOfflineWorkspace(userId: string): Promise<void> {
 }
 
 export async function loadOfflineOutbox(userId: string): Promise<OfflineOperation[]> {
-  const raw = await AsyncStorage.getItem(accountKey('offline-outbox', userId));
-  const operations = parseJson(raw, operationsSchema) ?? [];
-  return operations.flatMap((operation) => {
-    const parsed = operationSchema.safeParse(operation);
-    return parsed.success ? [parsed.data] : [];
-  });
+  try {
+    const raw = await AsyncStorage.getItem(accountKey('offline-outbox', userId));
+    return raw === null ? [] : parseOutbox(userId, raw);
+  } catch {
+    // Only a missing key means there are no queued changes.
+    throw new OfflineOutboxBlockedError();
+  }
 }
 
 export async function saveOfflineOutbox(
   userId: string,
   operations: OfflineOperation[],
 ): Promise<void> {
-  await AsyncStorage.setItem(
-    accountKey('offline-outbox', userId),
-    JSON.stringify(operations),
-  );
+  // The provider serializes writes. Recheck the stored queue even on a clear.
+  await loadOfflineOutbox(userId);
+  const raw = JSON.stringify(operations);
+  parseOutbox(userId, raw);
+  await AsyncStorage.setItem(accountKey('offline-outbox', userId), raw);
 }
 
 export function snapshotFromState(state: AppState, syncedAt = state.now): OfflineWorkspaceSnapshot {

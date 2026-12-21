@@ -47,6 +47,8 @@
 3. 推送前在仓库根目录运行与 CI 完全一致的检查：
 
    ```bash
+   pnpm --filter @uniclife/shared build
+   node --test scripts/check-ota.test.mjs
    pnpm check
    ```
 
@@ -126,25 +128,29 @@ Android 有两种发布方式，按第一节的表格选择。
 
 ### A. 前端只改 JS 或资源：OTA 热更新（用户不用重新安装）
 
-前提：已经发布过带 `expo-updates` 的安装包（`android-v1.0.0` 之后才满足）。
+Android 和 iOS 使用同一套 OTA 流程。首次发版前完成 [GitHub 环境、EAS 变量和通道配置](ci-cd-review-bot.md#ota-发布检查)。工作流默认勾选 `verify_only`，只预检不发布。确认要向对应设备发送补丁时取消勾选，发布前仍会重做预检。安装包必须已启用 Expo Updates。Expo Go、Web 和无通道的本地开发包无法接收本流程的更新。
 
-1. 代码已按第二节合并到 `main`。
-2. 打开 GitHub **Actions → Publish EAS Update → Run workflow**，**分支选 `main`**，在 `message` 里写明这次更新内容，点击运行。
-3. 工作流把更新发布到 EAS 的 `production` channel。
-4. 用户下次启动 App 时在后台下载，**再下一次启动时生效**。
+1. 通过 PR 合入 `dev`，确认该提交的 push CI 通过。在 GitHub Actions 手动运行 **Publish EAS Update**，分支选择 `dev`，通道选 `preview`。指定平台、目标安装包版本（如 `1.1.2`）和更新说明。内测通道覆盖全部匹配设备。
+2. 用同一原生版本的 preview 包验证。先在旧版离线新增钥匙、借出、归还，再安装补丁并恢复网络。确认队列按顺序同步且每个请求只处理一次。验证下载中断、手动重试、强制关闭后离线启动、退回旧代码再同步。不能安全回退的改动先解决兼容问题。
+3. 将验证过的代码通过 `dev → main` PR 发布，确认 CI 通过和后端就绪。工作流分支选 `main`，通道选 `production`，核对 `platform`（`all`、`android`、`ios`）、`runtime`、`message` 和 `rollout`。默认首批 5%，仅单端改动时选对应平台。通过 GitHub 环境审批后，保留 Actions 摘要中的提交、更新组 ID 和各端更新 ID。
+4. 在 EAS 控制台检查启动失败率、回退与覆盖情况，同时验证登录、扫码、借还、离线同步。未确认稳定前不扩大比例。只在批准的发布窗口从 `frontend/` 执行下方对应操作，每次核对更新组、平台和 runtime。
 
-也可以本地手动发布：
+| 操作 | 命令 |
+| --- | --- |
+| 查看目标更新组 | `pnpm dlx eas-cli@28.3.1 update:view <GROUP_ID>` |
+| 扩量到 20%，核验后可改为 50 或 100 | `pnpm dlx eas-cli@28.3.1 update:edit <GROUP_ID> --rollout-percentage 20` |
+| 撤销进行中的灰度 | `pnpm dlx eas-cli@28.3.1 update:revert-update-rollout --group <GROUP_ID>` |
+| 完成全量后撤回最新问题更新 | `pnpm dlx eas-cli@28.3.1 update:rollback <BAD_GROUP_ID> --platform <android或ios或all>` |
 
-```bash
-cd frontend
-pnpm dlx eas-cli@latest update --channel production --message "更新说明" --environment production
-```
+回滚会重新发布上一批代码，若没有上一批则退回安装包内置代码。回滚同样需要联网下载和重新启动。回滚不会恢复本地数据。必须确认目标代码能读取已写入的队列和缓存，尤其是早于离线队列保护的内置版本。不兼容时发布向前修复，勿清空用户数据。详见 [Expo 灰度](https://docs.expo.dev/eas-update/rollouts/) 和 [错误恢复](https://docs.expo.dev/eas-update/error-recovery/)。
 
-**重要限制：** 项目配置了 `runtimeVersion.policy = appVersion`，OTA 更新只会发给**与 `app.json` 的 `expo.version` 相同**的安装包。所以：
+#### 用户如何获取与核对更新
 
-- 发布 OTA 时，`main` 上 `app.json` 的版本号必须等于用户手机上已安装的版本号。
-- 如果你把 `main` 的版本升到 `1.1.0` 但 `1.1.0` 安装包还没发出去，这时发布的 OTA 只有 `1.1.0` 的包才会收到，老用户收不到。
-- 因此升版本号的 PR，应当和「发布新安装包」放在同一个动作里完成。
+- 冷启动由原生 `ON_LOAD` 检查，等待时间为 0，优先使用本地代码。应用回到前台时，距离上次尝试已满 6 小时会再次检查。上次失败时重试间隔缩短到 5 分钟。恢复网络后补查，连续断连时 5 分钟内最多触发一次。用户主动离线时暂停应用内检查，原生冷启动检查独立执行。
+- 登录后打开「我的 → 应用设置 → 应用更新」。可以手动检查，看当前安装版本、可用的构建号、完整更新 ID、最近一次检查时间，以及本机从启用本功能后实际运行过的最近 5 个版本。更新 ID 按平台区分，和 Actions 摘要中的更新组 ID 不同。
+- 补丁自动下载，默认下次冷启动生效。只有用户点击「重启应用并更新」才会主动重载。请求未结束、工作区刷新、存在待同步或冲突记录时，先处理再手动重启。遇到无法读取的旧队列时，保留数据并允许应用修复补丁，详见 [离线保护](offline-sync.md#升级和回退时保护待同步数据)。
+
+项目的 `appVersion` 策略要求安装包版本、目标平台和更新通道匹配。修复现有版本不要提高 `expo.version`。原生依赖、权限或构建配置变化须评估并发布新包，随后在同一 PR 流程中登记对应平台的原生指纹。不能只改版本号让不兼容代码通过检查。
 
 ### B. 改了原生部分：发新的 APK
 
@@ -179,7 +185,7 @@ pnpm dlx eas-cli@latest update --channel production --message "更新说明" --e
 
 查询成功且没有新版时，最早在 6 小时后的启动再次检查。选择「稍后」或打开下载页后，最早在 24 小时后的启动再次检查。断网或 GitHub 请求失败时，App 继续正常启动。
 
-要让已经安装 `1.0.0` 的用户也能收到升级提醒，可以在发布新版 APK 前，将更新提示作为兼容 `1.0.0` 的 OTA 发到 `production` 通道。如果提示随 `1.1.0` 安装包首次发布，`1.0.0` 用户要先手动覆盖安装一次。
+旧版安装包只能收到兼容该版本的 OTA，不能直接向它推送当前版本的代码。APK 提醒和应用内补丁检查彼此独立。
 
 ## 五、iOS 发布流程（TestFlight 与 App Store）
 
@@ -187,9 +193,9 @@ iOS 没有 GitHub Actions 工作流，目前由本地命令触发 EAS 构建。i
 
 ### A. 前端只改 JS 或资源：OTA
 
-和 Android 共用同一个通道。**Publish EAS Update** 工作流默认会同时给 iOS 和 Android 发布更新，规则和限制与第四节 A 完全相同（需要版本号一致）。
+按第四节 A 发布。只修复 iOS 时选择 `ios`，两端均适用时才选择 `all`。
 
-提醒：App Store 审核规范允许用 OTA 修复 bug 和小幅调整，但不得借此改变 App 的主要用途或绕过审核。
+评估 [App Store 审核指南 2.5.2](https://developer.apple.com/app-store/review/guidelines/#software-requirements)。新增或改变功能的代码需走商店审核。
 
 ### B. 改了原生部分，或者要正式上新版本：构建并提交
 
@@ -242,7 +248,7 @@ iOS 没有 GitHub Actions 工作流，目前由本地命令触发 EAS 构建。i
 6. 如果有原生改动：提升 `app.json` 版本号（走 PR 合入 `main`），然后：
    - 推送 `android-vX.Y.Z` 标签发布 Android。
    - 运行 iOS 的 EAS 构建并提交 TestFlight。
-7. 如果只有 JS 改动：在 Actions 里运行 **Publish EAS Update**，分支选 `main`。
+7. 兼容的 JS 修复按第四节 A 完成内测，再从 `main` 灰度发布。
 8. 真机验证后，iOS 在 App Store Connect 提交审核。
 9. iOS 通过审核并上架后，验证下载页的 iPhone 按钮能打开 `https://apps.apple.com/app/id6809292074`，并核对目标国家/地区可下载。该链接已固定配置，后续版本无需重复修改；网页改动仍走 PR 合并到 `main` 后发布。
 
@@ -268,7 +274,7 @@ iOS 没有 GitHub Actions 工作流，目前由本地命令触发 EAS 构建。i
 标签 `android-vX.Y.Z` 必须等于 `frontend/app.json` 的 `expo.version`。
 
 **OTA 发布了但用户没收到？**
-先检查用户手机上的 App 版本是否等于发布 OTA 时 `app.json` 的版本；其次 App 需要启动两次才会生效。
+核对用户的安装包版本、平台、通道、灰度覆盖范围和更新 ID。打开应用更新页手动检查。已下载时可在安全状态下重启，或等下次冷启动。
 
 **后端部署失败？**
 先看 Render 日志，多数是迁移 SQL 报错或缺少环境变量；失败时旧版本仍在运行，修好后重新合并即可。

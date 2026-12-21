@@ -62,5 +62,11 @@ jobs:
           cache: true
           require-lockfile: true
 
+      - name: Test OTA release checks
+        run: node --test scripts/check-ota.test.mjs
+
+      - name: Build shared contracts
+        run: pnpm --filter @uniclife/shared build
+
       - name: Run project checks
         run: pnpm check

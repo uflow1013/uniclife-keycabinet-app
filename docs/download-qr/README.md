@@ -116,27 +116,21 @@ review; see [../release-process.md](../release-process.md).
 
 ## Updates without scanning again
 
-The production APK is configured for EAS Update on the `production` channel.
-JavaScript and bundled asset changes can be published from GitHub Actions using
-`Publish EAS Update` and its message input, or locally from `frontend/`:
+Production iOS and Android builds use the `production` channel. For compatible
+JavaScript and asset fixes, follow the [OTA release and recovery procedure](../release-process.md).
+Run **Publish EAS Update** on `dev` for preview and on `main` for production.
+Select the installed app version and platform. The default production rollout
+is 5%. The workflow checks CI, channel routing, the target environment and
+the native fingerprint before publishing.
 
-```bash
-pnpm dlx eas-cli@latest update \
-  --channel production \
-  --message "Describe the update" \
-  --environment production
-```
+The app starts from its local copy and downloads compatible updates in the
+background. Users can check for fixes under **Account → App settings → App updates**.
+A downloaded fix runs on the next cold start or after an explicit restart when
+no changes are pending. No new QR code is needed. New native capabilities,
+permissions, icons and splash screens require new installation packages.
 
-Installed release builds check this channel on launch, download a compatible
-update, and apply it on the next launch. Users keep the same installed app and
-do not scan the QR code again. Native changes (permissions, native modules,
-package name, or an SDK upgrade) still require a new `android-vX.Y.Z` APK
-release; the `appVersion` runtime policy prevents an OTA update from being
-applied to an incompatible native binary.
-
-Keep `EXPO_PUBLIC_API_BASE_URL_PRO` and the other public production variables in
-the EAS `production` environment. Never put `EXPO_TOKEN` or signing material in
-the repository or in an `EXPO_PUBLIC_*` variable.
+Keep production API configuration in EAS. Never include signing material or
+`EXPO_TOKEN` in public variables or the repository.
 
 ## Regenerating the QR code
 

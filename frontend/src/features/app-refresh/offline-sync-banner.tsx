@@ -54,6 +54,13 @@ export function OfflineModeBadge() {
 export function OfflineSyncBanner() {
   const { state } = useApp();
   const { t } = useTranslation();
+  if (state.offlineSyncStatus === 'blocked') {
+    return (
+      <AppText accessibilityRole="alert" accessibilityLiveRegion="polite" className="px-2" variant="caption" tone="warning">
+        {t('common.offlineOutboxBlocked')}
+      </AppText>
+    );
+  }
   if (state.offlineMode) return null;
 
   const isSyncing = state.offlineSyncStatus === 'syncing';

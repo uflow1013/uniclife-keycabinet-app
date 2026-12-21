@@ -6,6 +6,7 @@ import {
   loadOfflineOutbox,
   loadOfflineServerWorkspaceSnapshot,
   loadOfflineWorkspaceSnapshot,
+  OfflineOutboxBlockedError,
   saveOfflineOutbox,
   saveOfflineMode,
   saveOfflineServerWorkspaceSnapshot,
@@ -65,15 +66,42 @@ describe('offline workspace storage', () => {
     await expect(loadOfflineOutbox('other-user')).resolves.toEqual([]);
   });
 
-  it('drops malformed persisted records instead of crashing hydration', async () => {
+  it('discards malformed snapshot data but never treats an unreadable queue as empty', async () => {
     await AsyncStorage.setItem('uniclife.offline-workspace.v1.bad-user', '{bad json');
     await AsyncStorage.setItem('uniclife.offline-outbox.v1.bad-user', JSON.stringify([{ type: 'unknown' }]));
 
     await expect(loadOfflineWorkspaceSnapshot('bad-user')).resolves.toBeNull();
-    await expect(loadOfflineOutbox('bad-user')).resolves.toEqual([]);
+    await expect(loadOfflineOutbox('bad-user')).rejects.toBeInstanceOf(OfflineOutboxBlockedError);
   });
 
-  it('loads valid operations in order when a legacy queue also contains invalid entries', async () => {
+  it.each([
+    '{',
+    ' ',
+    'null',
+    '{"version":2,"operations":[]}',
+    JSON.stringify([{ ...operation, type: 'newer_checkout' }]),
+    JSON.stringify([{ ...operation, schemaVersion: 2 }]),
+    JSON.stringify([{ ...operation, input: { ...operation.input, newCondition: true } }]),
+    JSON.stringify([{ ...operation, actorUserId: 'other-account' }]),
+    JSON.stringify([{ ...operation, id: 'mismatched-id' }]),
+    JSON.stringify([operation, operation]),
+  ])('protects the whole queue from replacement when the stored format is unsafe (case %#)', async (raw) => {
+    const key = 'uniclife.offline-outbox.v1.user-offline';
+    await AsyncStorage.setItem(key, raw);
+    await expect(loadOfflineOutbox('user-offline')).rejects.toBeInstanceOf(OfflineOutboxBlockedError);
+    await expect(saveOfflineOutbox('user-offline', [])).rejects.toBeInstanceOf(OfflineOutboxBlockedError);
+    await expect(AsyncStorage.getItem(key)).resolves.toBe(raw);
+    await expect(loadOfflineOutbox('other-user')).resolves.toEqual([]);
+  });
+
+  it('distinguishes an empty stored string and a failed read from a missing queue', async () => {
+    jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce('').mockRejectedValueOnce(new Error());
+    await expect(loadOfflineOutbox('user-offline')).rejects.toBeInstanceOf(OfflineOutboxBlockedError);
+    await expect(saveOfflineOutbox('user-offline', [])).rejects.toBeInstanceOf(OfflineOutboxBlockedError);
+    expect(AsyncStorage.setItem).not.toHaveBeenCalledWith('uniclife.offline-outbox.v1.user-offline', '[]');
+  });
+
+  it('does not skip an invalid operation between a checkout and its dependent return', async () => {
     const nextOperation: OfflineOperation = {
       ...operation,
       id: 'offline-return-12345678',
@@ -94,7 +122,10 @@ describe('offline workspace storage', () => {
       JSON.stringify([operation, invalidOperation, nextOperation]),
     );
 
-    await expect(loadOfflineOutbox('user-offline')).resolves.toEqual([operation, nextOperation]);
+    await expect(loadOfflineOutbox('user-offline')).rejects.toBeInstanceOf(OfflineOutboxBlockedError);
+    await expect(saveOfflineOutbox('user-offline', [operation, nextOperation])).rejects.toBeInstanceOf(OfflineOutboxBlockedError);
+    await expect(AsyncStorage.getItem('uniclife.offline-outbox.v1.user-offline'))
+      .resolves.toBe(JSON.stringify([operation, invalidOperation, nextOperation]));
   });
 
   it('clears both cached data and pending operations for an account', async () => {

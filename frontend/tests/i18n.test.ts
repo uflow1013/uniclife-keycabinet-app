@@ -132,6 +132,20 @@ describe('eleven-region localisation', () => {
     }
   });
 
+  it('localises update actions, status and offline recovery instructions', () => {
+    const i18n = new I18n(catalog);
+    const keys = [...leafKeys(en.ota, 'ota'), 'common.offlineOutboxBlocked'];
+    for (const locale of supportedLocales) {
+      for (const key of keys) {
+        const message = i18n.t(key, { locale });
+        expect(message.trim()).not.toBe('');
+        if (!locale.startsWith('en-') && key !== 'ota.build' && key !== 'ota.updateId') {
+          expect(message).not.toBe(i18n.t(key, { locale: 'en-US' }));
+        }
+      }
+    }
+  });
+
   it('preserves the interpolation names in translated messages', () => {
     const variables = (label: string) => [...new Set(label.match(/%\{[^}]+\}/g))].sort();
     const expected = new Map(leafEntries(en).map(([key, label]) => [key, variables(label)]));

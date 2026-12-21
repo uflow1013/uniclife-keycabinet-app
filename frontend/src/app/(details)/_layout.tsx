@@ -15,6 +15,7 @@ export default function DetailRoutesLayout() {
 
   return (
     <Stack screenOptions={{ animation: 'slide_from_right', gestureEnabled: true, headerShown: false }}>
+      <Stack.Screen name="account/updates" />
       <Stack.Screen name="account/privacy" />
       <Stack.Screen name="account/terms" />
       <Stack.Screen name="account/data" />

@@ -9,6 +9,7 @@ import { useApp } from '@/app-state';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText } from '@/components/ui/app-text';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import { appVersion, useAppUpdates } from '@/features/app-refresh/app-updates';
 import { useAppRefresh } from '@/features/app-refresh/use-app-refresh';
 import { AuthErrorNotice, AuthSecondaryButton } from '@/features/auth/components/auth-ui';
 import { authErrorKey } from '@/features/auth/use-auth-actions';
@@ -47,6 +48,7 @@ export function AccountScreen() {
   const { toast } = useToast();
   const { locale, preference, setLocalePreference, t } = useTranslation();
   const { actions, currentUser, state } = useApp();
+  const { status } = useAppUpdates();
   const { onRefresh, refreshing } = useAppRefresh();
   const [pending, setPending] = useState<PendingAction>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
@@ -174,6 +176,12 @@ export function AccountScreen() {
           icon="settings"
           label={t('account.languageTitle')}
           onPress={() => setLanguageOpen(true)}
+        />
+        <SettingsAction
+          detail={status === 'ready' ? t('ota.ready') : appVersion}
+          icon="download"
+          label={t('ota.title')}
+          onPress={() => router.push('/(details)/account/updates')}
         />
       </AccountSection>
 
