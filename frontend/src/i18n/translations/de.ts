@@ -503,6 +503,7 @@ export const de = createTranslation({
     auditNoticeDescription: 'Beim Speichern wird eine Ausleihe angelegt. Die Aktivität ist für alle verbundenen Konten sichtbar.',
     confirmCheckout: 'Ausgabe bestätigen',
     submitting: 'Wird gespeichert…',
+    submittingDescription: 'Sie können während der Bearbeitung zurückgehen. Prüfen Sie den Schlüsselstatus im Schlüsselschrank.',
     checkedOutTitle: 'Schlüssel ausgegeben',
     checkedOutDescription: 'Der Schlüsselstatus und der Verlauf wurden aktualisiert.',
     done: 'Fertig',
