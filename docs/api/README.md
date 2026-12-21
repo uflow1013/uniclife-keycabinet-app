@@ -285,6 +285,7 @@ SKU 在创建时转为大写，创建后没有修改或删除接口；产品二�
 | POST | `/keys/:keyId/checkout` | 领取钥匙并创建有效借用和事件 |
 | GET | `/cabinets/:cabinetId/loans/checkout-result?requestId=...` | 查询本人已提交领取操作的钥匙和借用 ID |
 | POST | `/keys/:keyId/return` | 归还钥匙并关闭有效借用 |
+| POST | `/keys/:keyId/sync-loan` | 按实际借还时间同步一笔离线借用，可同时提交对应归还 |
 
 产品初始化码格式为 `uniclife://cabinet/v1/init/<SKU>/<PRODUCT_CODE>`。同一 SKU 使用同一个可批量印刷的码；每次用户重新扫码会生成新的 `requestId` 并创建独立柜体。同一扫码会话的网络重试必须复用 `requestId`，避免超时重试创建重复柜体。
 
@@ -337,6 +338,30 @@ SKU 在创建时转为大写，创建后没有修改或删除接口；产品二�
 ```
 
 归还请求须由该钥匙所在柜体的有效成员发起。带 `loanId` 时，指定记录不存在、不属于这把钥匙或已取消会返回 409 `ACTIVE_LOAN_NOT_FOUND`。指定记录已归还且当前请求没有可重用的幂等响应时，返回原归还事件和当前钥匙、柜体版本，后续借用不受影响。已有归还请求的 `requestId` 被用于另一把钥匙或不同借用时返回 409 `REQUEST_ID_CONFLICT`。旧客户端省略 `loanId` 时按当前有效借用处理。成功响应的 `data` 保持 `{ key, event, cabinetVersion }`。
+
+### 离线借用同步
+
+`POST /api/v1/keys/:keyId/sync-loan` 仅限该钥匙所属柜体的有效成员，操作者取自登录会话。移动端将本机同一次借出及对应归还放在同一请求内。只上传未归还的借出时省略 `returned`。单独归还云端既有借用仍调用 `/return` 并传入明确的 `loanId`。
+
+```json
+{
+  "checkout": {
+    "requestId": "checkout-offline-001",
+    "borrowerName": "Example Borrower",
+    "checkedOutAt": "2026-08-22T09:00:00+08:00"
+  },
+  "returned": {
+    "requestId": "return-offline-001",
+    "returnedAt": "2026-08-22T10:00:00+08:00"
+  }
+}
+```
+
+- 两项沿用原始 `requestId` 和对应的领取、归还字段，实际发生时间必填。归还的目标由原始领取请求确定，禁止传 `returned.loanId`。历史 `expectedVersion` 仅供兼容。服务端持有柜体写锁时检查同一把钥匙的全部有效借期。实际归还和下一次借出可以首尾相接。未归还视为借期仍在持续，预计归还时间不参与重叠判断。
+- 更正未同步的时间时，在上述对象中另传 `"correction": {"originalCheckedOutAt":"2026-08-22T09:00:00+08:00","originalReturnedAt":"2026-08-22T10:30:00+08:00","reason":"核对后更正归还时间"}`。原因去除首尾空白后为 1–200 字符，原归还时间可省略。仅保留更正所需的事实，不要填写个人联系方式。更正与原值一并审计，不能修改云端已提交的借用。
+- 成功返回 `{"code":"OK","message":"ok","data":{"loanId":"loan-example"}}`。借还事件、借用、版本、审计和原接口可读的幂等回执在同一事务内写入。每新增一条事件，柜体版本加一。已完成的借还直接写入历史，不会改变后续的借用状态。重复请求返回同一借用，已提交领取的请求可补齐其归还。
+- 借期重叠返回 409，例如 `{"code":"LOAN_TIME_OVERLAP","message":"借用时间与已有记录重叠","data":{"checkedOutAt":"2026-08-22T01:30:00.000Z","returnedAt":"2026-08-22T02:30:00.000Z","operatorId":"user-example"}}`。未归还时省略 `returnedAt`。归还早于借出返回 409 `LOAN_TIME_INVALID`。均无部分写入。
+- 其他错误包括 400 `VALIDATION_ERROR`、`EXPECTED_RETURN_INVALID`，401 `SESSION_REQUIRED`、`SESSION_EXPIRED`，403 `MEMBERSHIP_REQUIRED`，404 `KEY_NOT_FOUND`，409 `REQUEST_IN_PROGRESS`、`REQUEST_ID_CONFLICT`、`ACTIVE_LOAN_NOT_FOUND`、`KEY_NOT_AVAILABLE`、`KEY_NOT_BORROWED`。遇到暂时性错误时原样重试，严禁自动生成新请求编号或改动时间来绕过冲突。
 
 ## 借用与活动查询
 

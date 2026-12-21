@@ -1,10 +1,16 @@
+import { loanTimeOverlapSchema } from '@uniclife/shared';
+
 import type { backendApi } from '@/api/backend';
 import { ApiError, isApiError, isNetworkApiError } from '@/api/client';
 import type { OfflineOperation } from '@/api/offline-storage';
 
+import {
+  blocksOperation, LOCAL_KEY_PREFIX, LOCAL_LOAN_PREFIX, localKeyId, localLoanId, pairedReturn,
+} from './offline-conflicts';
+
 type ReplayApi = Pick<typeof backendApi,
-  'addKey' | 'updateKey' | 'deleteKey' | 'checkoutKey' | 'returnKey' | 'renameCabinet' |
-  'deleteCabinetKeys' | 'deleteCabinet' | 'getKeyCreationResult' | 'getCheckoutResult' | 'listKeyReturnEvents'
+  'addKey' | 'updateKey' | 'deleteKey' | 'syncLoan' | 'returnKey' | 'renameCabinet' |
+  'deleteCabinetKeys' | 'deleteCabinet' | 'getKeyCreationResult' | 'getCheckoutResult' | 'getCabinet'
 >;
 
 type ReplayOptions = {
@@ -13,20 +19,9 @@ type ReplayOptions = {
   token: string;
   persist: (operations: OfflineOperation[]) => Promise<void>;
   legacyReturnLoanIds?: ReadonlyMap<string, string>;
-  retryConflicts?: boolean;
+  onlyId?: string;
   shouldContinue?: () => boolean;
 };
-
-const LOCAL_KEY_PREFIX = 'local-key-';
-const LOCAL_LOAN_PREFIX = 'local-loan-';
-
-export function localKeyId(operationId: string): string {
-  return `${LOCAL_KEY_PREFIX}${operationId}`;
-}
-
-export function localLoanId(operationId: string): string {
-  return `${LOCAL_LOAN_PREFIX}${operationId}`;
-}
 
 function canRebase(operation: OfflineOperation): boolean {
   return operation.type !== 'delete_cabinet' && operation.type !== 'delete_cabinet_keys';
@@ -38,7 +33,10 @@ function isTransient(error: unknown): boolean {
   ));
 }
 
-function needsAutomaticRecovery(operation: OfflineOperation): boolean {
+export function shouldReplay(operation: OfflineOperation): boolean {
+  if (operation.status === 'pending') return true;
+  // Revisit the old client-side false positive once with the full loan interval.
+  if (operation.type === 'checkout' && operation.conflictCode === 'KEY_NOT_AVAILABLE') return true;
   if (operation.conflictCode === 'KEY_NOT_FOUND' && 'keyId' in operation) {
     return operation.keyId.startsWith(LOCAL_KEY_PREFIX) || operation.type === 'delete_key';
   }
@@ -52,12 +50,14 @@ function recoverLegacyReturns(
 ): OfflineOperation[] {
   const unreturnedCheckouts = new Map<string, string>();
   return operations.map((operation) => {
+    if (operation.type !== 'checkout' && operation.type !== 'return') return operation;
+    const key = JSON.stringify([operation.actorUserId, operation.cabinetId, operation.keyId]);
     if (operation.type === 'checkout') {
-      unreturnedCheckouts.set(operation.keyId, localLoanId(operation.id));
+      unreturnedCheckouts.set(key, localLoanId(operation.id));
     } else if (operation.type === 'return') {
       const loanId = operation.input.loanId ?? legacyReturnLoanIds.get(operation.id) ??
-        unreturnedCheckouts.get(operation.keyId);
-      unreturnedCheckouts.delete(operation.keyId);
+        unreturnedCheckouts.get(key);
+      unreturnedCheckouts.delete(key);
       if (loanId && !operation.input.loanId) {
         return { ...operation, input: { ...operation.input, loanId } };
       }
@@ -92,18 +92,64 @@ async function resolveTargets(
 
 type SyncedIdentity = { keyId?: string; loanId?: string };
 
-async function submit(operation: OfflineOperation, api: ReplayApi, token: string): Promise<SyncedIdentity> {
+// Reapply only fields that this device changed, and only against their original
+// values. A version increase alone says nothing about which field changed.
+async function rebase(operation: OfflineOperation, api: ReplayApi, token: string, version: number) {
+  const editConflict = () => new ApiError(409, 'EDIT_CONFLICT', 'Record changed');
+  if (operation.type === 'update_key' || operation.type === 'rename_cabinet' || operation.type === 'delete_key') {
+    const detail = await api.getCabinet(token, operation.cabinetId);
+    const currentVersion = detail.cabinet.version;
+    if (detail.cabinet.id !== operation.cabinetId || typeof currentVersion !== 'number') throw editConflict();
+    const base = operation.baseFields;
+    if (operation.type === 'rename_cabinet') {
+      if (detail.cabinet.name === operation.input.name) return null;
+      if (detail.cabinet.name !== base?.name) throw editConflict();
+    } else {
+      const key = detail.keys.find(candidate => candidate.id === operation.keyId);
+      if (!key) throw new ApiError(404, 'KEY_NOT_FOUND', 'Key not found');
+      if (operation.type === 'delete_key') {
+        if (!base || key.name !== base.name || key.note !== base.note) throw editConflict();
+        if (key.status === 'borrowed') throw new ApiError(409, 'KEY_BORROWED', 'Key on loan');
+        if (key.status !== 'available') throw editConflict();
+      } else {
+        const input = { ...operation.input, expectedVersion: currentVersion };
+        for (const field of ['name', 'note'] as const) {
+          if (input[field] === undefined || input[field] === base?.[field] || input[field] === key[field]) {
+            delete input[field];
+          } else if (key[field] !== base?.[field]) {
+            throw editConflict();
+          }
+        }
+        if (input.name === undefined && input.note === undefined) return null;
+        return { ...operation, input };
+      }
+    }
+    version = currentVersion;
+  }
+  return { ...operation, input: { ...operation.input, expectedVersion: version } } as OfflineOperation;
+}
+
+async function submit(
+  operation: OfflineOperation,
+  api: ReplayApi,
+  token: string,
+  returned?: Extract<OfflineOperation, { type: 'return' }>,
+): Promise<SyncedIdentity> {
   switch (operation.type) {
     case 'add_key': {
       const result = await api.addKey(token, operation.cabinetId, operation.input);
       return { keyId: result.key.id };
     }
     case 'checkout': {
-      const result = await api.checkoutKey(token, operation.keyId, {
-        ...operation.input,
-        checkedOutAt: operation.input.checkedOutAt ?? operation.createdAt,
+      const result = await api.syncLoan(token, operation.keyId, {
+        checkout: { ...operation.input, checkedOutAt: operation.input.checkedOutAt ?? operation.createdAt },
+        returned: returned && {
+          requestId: returned.input.requestId,
+          returnedAt: returned.input.returnedAt ?? returned.createdAt,
+        },
+        correction: operation.correction,
       });
-      return { loanId: result.event.relatedLoanId ?? undefined };
+      return { loanId: result.loanId };
     }
     case 'return':
       await api.returnKey(token, operation.keyId, {
@@ -136,11 +182,11 @@ export async function replayOfflineOperations({
   token,
   persist,
   legacyReturnLoanIds = new Map(),
-  retryConflicts = false,
+  onlyId,
   shouldContinue = () => true,
 }: ReplayOptions) {
   const queue = new Map(recoverLegacyReturns(operations, legacyReturnLoanIds).map((operation) => [operation.id, operation]));
-  const blockedCabinets = new Set<string>();
+  const blocked: OfflineOperation[] = [];
   const persistQueue = () => persist([...queue.values()]);
   if (operations.some((operation) => queue.get(operation.id) !== operation)) await persistQueue();
   let retryPending = false;
@@ -149,12 +195,13 @@ export async function replayOfflineOperations({
 
   for (const [id, queued] of queue) {
     if (!shouldContinue()) break;
-    if (blockedCabinets.has(queued.cabinetId)) continue;
-    if (queued.status === 'conflict' && !retryConflicts && !needsAutomaticRecovery(queued)) {
-      blockedCabinets.add(queued.cabinetId);
+    if (blocked.some(item => blocksOperation(item, queued))) continue;
+    if ((onlyId && onlyId !== id) || !shouldReplay(queued)) {
+      blocked.push(queued);
       continue;
     }
 
+    const returned = pairedReturn(queued, queue.values());
     let operation = queued;
     let targetsResolved = false;
     let identity: SyncedIdentity = {};
@@ -163,25 +210,21 @@ export async function replayOfflineOperations({
       if (!shouldContinue()) break;
       targetsResolved = true;
       try {
-        identity = await submit(operation, api, token);
+        // Local projections also increment the version. Two matching numbers
+        // need not represent the same edit if an earlier write was skipped.
+        const checked = operation.baseFields && (operation.type === 'rename_cabinet' ||
+          operation.type === 'update_key' || operation.type === 'delete_key')
+          ? await rebase(operation, api, token, operation.baseCabinetVersion)
+          : operation;
+        if (!shouldContinue()) break;
+        if (checked) identity = await submit(checked, api, token, returned);
       } catch (error) {
         const version = isApiError(error) && error.code === 'VERSION_CONFLICT' ? error.details?.actualVersion : undefined;
-        if (typeof version !== 'number' || !canRebase(operation)) throw error;
+        if (typeof version !== 'number' || !canRebase(operation) || operation.type === 'checkout') throw error;
         if (!shouldContinue()) break;
-        if (operation.type === 'checkout') {
-          const { items: [latestReturn] } = await api.listKeyReturnEvents(token, operation.cabinetId, operation.keyId);
-          if (!shouldContinue()) break;
-          // The form rounds to minutes. A return earlier in that minute can precede the actual checkout.
-          const checkoutTime = Math.max(
-            Date.parse(operation.createdAt),
-            Date.parse(operation.input.checkedOutAt ?? operation.createdAt),
-          );
-          if (latestReturn && Date.parse(latestReturn.occurredAt) > checkoutTime) {
-            throw new ApiError(409, 'KEY_NOT_AVAILABLE', '钥匙在离线领取时间之后有归还记录');
-          }
-        }
-        operation = { ...operation, baseCabinetVersion: version, input: { ...operation.input, expectedVersion: version } } as OfflineOperation;
-        identity = await submit(operation, api, token);
+        const adjusted = await rebase(operation, api, token, version);
+        if (!shouldContinue()) break;
+        if (adjusted) identity = await submit(adjusted, api, token);
       }
     } catch (error) {
       if (!shouldContinue()) break;
@@ -189,26 +232,34 @@ export async function replayOfflineOperations({
       if (isApiError(error) && error.status === 401) throw error;
       // Only a DELETE against a verified ID may treat absence as the desired result.
       if (!(targetsResolved && operation.type === 'delete_key' && code === 'KEY_NOT_FOUND')) {
-        retryPending = isTransient(error) || (code === 'VERSION_CONFLICT' && canRebase(operation));
+        // Keep a loan queued during a staggered backend rollout. Never fall back
+        // to two current-state writes against a server missing the new route.
+        const missingRoute = operation.type === 'checkout' && isApiError(error) &&
+          error.status === 404 && ['REQUEST_FAILED', 'NOT_FOUND', 'INVALID_RESPONSE'].includes(code);
+        retryPending = missingRoute || isTransient(error) || (code === 'VERSION_CONFLICT' && canRebase(operation));
         const nextStatus = retryPending ? 'pending' : 'conflict';
         const conflictCode = retryPending ? undefined : code;
-        if (operation !== queued || queued.status !== nextStatus || queued.conflictCode !== conflictCode) {
-          queue.set(id, { ...operation, status: nextStatus, conflictCode });
+        const overlap = code === 'LOAN_TIME_OVERLAP' && isApiError(error)
+          ? loanTimeOverlapSchema.safeParse(error.details).data : undefined;
+        if (queued.status !== nextStatus || queued.conflictCode !== conflictCode || overlap) {
+          // Preserve local IDs on failure so the checkout and return stay linked.
+          queue.set(id, { ...queued, status: nextStatus, conflictCode, ...(overlap && { overlap }) });
           await persistQueue();
         }
         if (retryPending) {
           retryError = error;
           break;
         }
-        blockedCabinets.add(operation.cabinetId);
+        blocked.push(queue.get(id)!);
         continue;
       }
     }
 
     queue.delete(id);
+    if (returned) queue.delete(returned.id);
     // Store the dependent IDs in the same write that removes their completed operation.
     for (const [dependentId, dependent] of queue) {
-      if (dependent.cabinetId !== operation.cabinetId) continue;
+      if (dependent.cabinetId !== operation.cabinetId || dependent.actorUserId !== operation.actorUserId) continue;
       if (identity.keyId && 'keyId' in dependent && dependent.keyId === localKeyId(id)) {
         queue.set(dependentId, { ...dependent, keyId: identity.keyId });
       }

@@ -191,6 +191,23 @@ export const returnKeyRequestSchema = writeOptionsSchema.extend({
   returnedAt: isoDateSchema.optional(),
 });
 
+export const loanTimeCorrectionSchema = z.object({
+  originalCheckedOutAt: isoDateSchema,
+  originalReturnedAt: isoDateSchema.optional(),
+  reason: z.string().trim().min(1).max(200),
+});
+export const syncLoanRequestSchema = z.object({
+  checkout: checkoutKeyRequestSchema.required({ checkedOutAt: true }),
+  returned: returnKeyRequestSchema.omit({ loanId: true }).required({ returnedAt: true }).strict().optional(),
+  correction: loanTimeCorrectionSchema.optional(),
+}).strict();
+export const syncLoanResultSchema = z.object({ loanId: entityIdSchema });
+export const loanTimeOverlapSchema = z.object({
+  checkedOutAt: isoDateSchema,
+  returnedAt: isoDateSchema.optional(),
+  operatorId: entityIdSchema.optional(),
+});
+
 export const loanListQuerySchema = z.object({
   cabinetId: entityIdSchema.optional(),
   status: loanStatusSchema.optional(),
@@ -225,6 +242,10 @@ export type LoanCheckoutResult = z.infer<typeof loanCheckoutResultSchema>;
 export type UpdateKeyRequest = z.infer<typeof updateKeyRequestSchema>;
 export type CheckoutKeyRequest = z.infer<typeof checkoutKeyRequestSchema>;
 export type ReturnKeyRequest = z.infer<typeof returnKeyRequestSchema>;
+export type LoanTimeCorrection = z.infer<typeof loanTimeCorrectionSchema>;
+export type SyncLoanRequest = z.infer<typeof syncLoanRequestSchema>;
+export type SyncLoanResult = z.infer<typeof syncLoanResultSchema>;
+export type LoanTimeOverlap = z.infer<typeof loanTimeOverlapSchema>;
 export type FeedbackType = z.infer<typeof feedbackTypeSchema>;
 export type FeedbackImage = z.infer<typeof feedbackImageSchema>;
 export type FeedbackRequest = z.infer<typeof feedbackRequestSchema>;
