@@ -144,6 +144,38 @@ function bumpLocalCabinet(state: AppState, cabinetId: string): AppState {
   };
 }
 
+function recordCheckout(
+  state: AppState,
+  key: Key,
+  event: CabinetEvent,
+  input: CheckoutKeyRequest,
+  cabinetVersion?: number,
+): AppState {
+  if (!event.relatedLoanId) return state;
+  const loan: Loan = {
+    id: event.relatedLoanId,
+    cabinetId: key.cabinetId,
+    keyId: key.id,
+    borrowerName: input.borrowerName,
+    borrowerContact: input.borrowerContact,
+    checkedOutAt: input.checkedOutAt ?? event.occurredAt,
+    expectedReturnAt: input.expectedReturnAt,
+    status: 'active',
+    operatorId: event.actorId,
+    checkoutEventId: event.id,
+  };
+  return {
+    ...state,
+    version: state.version + 1,
+    cabinets: state.cabinets.map((cabinet) => cabinet.id === key.cabinetId
+      ? { ...cabinet, version: cabinetVersion ?? cabinet.version + 1 }
+      : cabinet),
+    keys: state.keys.map((candidate) => candidate.id === key.id ? key : candidate),
+    loans: uniqueById([loan, ...state.loans]),
+    events: uniqueById([event, ...state.events]),
+  };
+}
+
 function applyOfflineOperation(
   state: AppState,
   operation: OfflineOperation,
@@ -306,25 +338,8 @@ function applyOfflineOperation(
         keyName: key.name,
       },
     };
-    const loan: Loan = {
-      id: localLoanId(operation.id),
-      cabinetId: operation.cabinetId,
-      keyId: key.id,
-      borrowerName: operation.input.borrowerName,
-      borrowerContact: operation.input.borrowerContact,
-      checkedOutAt: operation.input.checkedOutAt ?? occurredAt,
-      expectedReturnAt: operation.input.expectedReturnAt,
-      status: 'active',
-      operatorId: operation.actorUserId,
-      checkoutEventId: event.id,
-    };
     const nextKey = { ...key, status: 'borrowed' as const, updatedAt: occurredAt };
-    const nextState = bumpLocalCabinet({
-      ...state,
-      keys: state.keys.map((candidate) => candidate.id === key.id ? nextKey : candidate),
-      loans: uniqueById([loan, ...state.loans]),
-      events: uniqueById([event, ...state.events]),
-    }, operation.cabinetId);
+    const nextState = recordCheckout(state, nextKey, event, operation.input);
     return { state: nextState, key: nextKey, event };
   }
 
@@ -1688,11 +1703,11 @@ export function AppProvider({ children }: PropsWithChildren) {
         return { key: applied.key!, event: applied.event! };
       }
       const token = requireToken();
+      let result;
       try {
-        const result = await backendApi.checkoutKey(token, keyId, offlineInput);
-        await refresh();
-        return { key: result.key, event: result.event };
+        result = await backendApi.checkoutKey(token, keyId, offlineInput);
       } catch (error) {
+        if (tokenRef.current !== token || stateRef.current.currentUserId !== userId) throw error;
         if (isNetworkApiError(error) && userId && key && cabinet && isOfflineWriteAllowed(stateRef.current, cabinet.id, userId)) {
           const applied = await enqueueOfflineOperation({
             id: offlineInput.requestId,
@@ -1709,6 +1724,20 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
         return handleAuthorizedError(error);
       }
+
+      // The write is committed. Apply it after older reads and never queue it again
+      // if the subsequent workspace refresh fails.
+      await enqueueRefresh(() => withOfflineStorage(async () => {
+        const latest = stateRef.current;
+        if (!userId || tokenRef.current !== token || latest.currentUserId !== userId) return;
+        const visible = latest.cabinets.find((item) => item.id === result.key.cabinetId);
+        if (!visible || visible.version >= result.cabinetVersion) return;
+        const next = recordCheckout(latest, result.key, result.event, offlineInput, result.cabinetVersion);
+        updateState(() => next);
+        await persistOfflineSnapshot(next, userId);
+      }));
+      if (tokenRef.current === token) void refresh().catch(() => undefined);
+      return { key: result.key, event: result.event };
     },
     async returnKey({ keyId, ...input }) {
       const current = stateRef.current;

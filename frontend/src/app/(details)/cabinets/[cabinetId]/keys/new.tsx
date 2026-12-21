@@ -1,18 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Keyboard, ScrollView, View } from 'react-native';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 
 import { AppText } from '@/components/ui/app-text';
-import { AddKeyKeyboardAccessories } from '@/features/cabinet-prototype/components/add-key-keyboard-accessory';
+import { KeyFormLayout } from '@/features/cabinet-prototype/components/key-form-layout';
 import { usePrototypeDialog } from '@/features/cabinet-prototype/components/prototype-dialog';
-import { ActionButton, FormField, Notice, ScreenHeader, SectionCard, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
+import { FormField, Notice, ScreenHeader, SectionCard, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
 import { usePrototypeApp } from '@/features/cabinet-prototype/use-prototype-app';
 import { TranslationKey, useTranslation } from '@/i18n';
 
 const trKey = (key: string) => key as TranslationKey;
-const keyNameKeyboardAccessoryId = 'add-key-name-actions';
-const keyNoteKeyboardAccessoryId = 'add-key-note-actions';
 
 export default function AddKeyRoute() {
   const params = useLocalSearchParams<{ cabinetId: string; slotId: string; slotNumber?: string }>();
@@ -27,35 +25,24 @@ export default function AddKeyRoute() {
   const [note, setNote] = useState('');
   const [nameError, setNameError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const confirmation = usePrototypeDialog();
-
-  useEffect(() => {
-    if (process.env.EXPO_OS !== 'android') return;
-    const showSubscription = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
-    const hideSubscription = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
-    return () => {
-      showSubscription.remove();
-      hideSubscription.remove();
-    };
-  }, []);
 
   const submit = async () => {
     if (!name.trim()) {
       setNameError(t(trKey('key.nameRequired')));
       return;
     }
-    if (!slot || slot.keyId) return;
+    if (busy || offlineActionsBlocked || !slot || slot.keyId) return;
     Keyboard.dismiss();
     setBusy(true);
     try {
       await app.addKey({ cabinetId, slotId, name: name.trim(), note: note.trim() });
-      await confirmation.present({
+      const done = await confirmation.present({
         title: t(trKey('key.addedTitle')),
         description: t(trKey('key.addedDescription')),
         confirmLabel: t(trKey('key.done')),
       });
-      router.back();
+      if (done) router.back();
     } catch {
       await confirmation.present({
         title: t(trKey('key.actionFailedTitle')),
@@ -63,12 +50,11 @@ export default function AddKeyRoute() {
         confirmLabel: t(trKey('key.done')),
         tone: 'danger',
       });
-    } finally {
       setBusy(false);
     }
   };
 
-  if (!cabinet || !slot || slot.keyId) {
+  if (!cabinet || !slot || (slot.keyId && !busy)) {
     return (
       <SafeAreaView className="flex-1 bg-background">
         <ScrollView
@@ -86,7 +72,12 @@ export default function AddKeyRoute() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
+    <KeyFormLayout
+      busy={busy}
+      icon="key"
+      label={busy ? t('key.saving') : t('key.addAction')}
+      offlineActionsBlocked={offlineActionsBlocked}
+      onSubmit={submit}>
       <View className="border-b border-line bg-background">
         <View className="mx-auto w-full max-w-content px-screen py-3">
           <ScreenHeader onBack={() => router.back()} subtitle={cabinet.name} title={t(trKey('key.addToSlot'), { number: slot.number })} />
@@ -94,7 +85,6 @@ export default function AddKeyRoute() {
       </View>
 
       <ScrollView
-        automaticallyAdjustKeyboardInsets
         className="min-w-0 flex-1"
         contentContainerClassName="mx-auto w-full max-w-content gap-section px-screen pb-screen pt-screen"
         contentInsetAdjustmentBehavior="never"
@@ -105,14 +95,12 @@ export default function AddKeyRoute() {
           <AppText variant="body" tone="muted">{t(trKey('key.addDescription'))}</AppText>
           <FormField
             error={nameError}
-            inputAccessoryViewID={keyNameKeyboardAccessoryId}
             label={t(trKey('key.nameLabel'))}
             onChangeText={(value) => { setName(value); setNameError(undefined); }}
             placeholder={t(trKey('key.namePlaceholder'))}
             value={name}
           />
           <FormField
-            inputAccessoryViewID={keyNoteKeyboardAccessoryId}
             label={t(trKey('key.noteLabel'))}
             multiline
             onChangeText={setNote}
@@ -123,23 +111,7 @@ export default function AddKeyRoute() {
         <Notice description={t(trKey('key.auditNoticeDescription'))} title={t(trKey('key.auditNoticeTitle'))} />
         {confirmation.dialog}
       </ScrollView>
-
-      <AddKeyKeyboardAccessories
-        disabled={busy || offlineActionsBlocked}
-        label={busy ? t(trKey('key.saving')) : t(trKey('key.addAction'))}
-        nativeIDs={[keyNameKeyboardAccessoryId, keyNoteKeyboardAccessoryId]}
-        onPress={() => void submit()}
-      />
-
-      <SafeAreaView className="border-t border-line bg-background" edges={['bottom']}>
-        <View className={`mx-auto w-full max-w-content gap-2 px-screen ${keyboardVisible ? 'py-2' : 'pt-3'}`}>
-          {offlineActionsBlocked ? (
-            <AppText variant="caption" tone="muted">{t('common.offlineSharedReadOnly')}</AppText>
-          ) : null}
-          <ActionButton disabled={busy || offlineActionsBlocked} icon="key" label={busy ? t(trKey('key.saving')) : t(trKey('key.addAction'))} onPress={() => void submit()} />
-        </View>
-      </SafeAreaView>
-    </SafeAreaView>
+    </KeyFormLayout>
   );
 }
 
