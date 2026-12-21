@@ -14,6 +14,7 @@ import {
   pushTokenRequestSchema,
   realtimeEventSchema,
   registerRequestSchema,
+  syncLoanRequestSchema,
   updateKeyRequestSchema,
   transferCabinetSuperAdminRequestSchema,
   userAccountSchema,
@@ -99,6 +100,21 @@ describe('backend request contracts', () => {
         expectedReturnAt: 'not-a-date',
       }),
     ).toThrow();
+  });
+
+  it('requires original request IDs and exact timestamps for offline loan sync', () => {
+    const checkout = { borrowerName: 'A', checkedOutAt: '2026-12-20T09:00:00+08:00', requestId: 'sync-checkout' };
+    const returned = { returnedAt: '2026-12-20T10:00:00+08:00', requestId: 'sync-return' };
+    expect(syncLoanRequestSchema.parse({ checkout })).toEqual({ checkout });
+    expect(syncLoanRequestSchema.parse({ checkout, returned })).toEqual({ checkout, returned });
+    for (const bad of [
+      { checkout: { ...checkout, checkedOutAt: undefined } },
+      { checkout: { ...checkout, requestId: undefined } },
+      { checkout, returned: { ...returned, returnedAt: undefined } },
+      { checkout, returned: { ...returned, requestId: undefined } },
+      { checkout, returned: { ...returned, loanId: 'unrelated' } },
+      { checkout, correction: { originalCheckedOutAt: checkout.checkedOutAt, reason: '  ' } },
+    ]) expect(syncLoanRequestSchema.safeParse(bad).success).toBe(false);
   });
 
   it('normalizes PostgreSQL timestamp strings for strict native clients', () => {

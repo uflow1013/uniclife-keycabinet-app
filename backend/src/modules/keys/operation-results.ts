@@ -25,17 +25,19 @@ const creationReceiptSchema = z.object({
   code: z.literal('OK'),
   data: creationDataSchema,
 });
-const checkoutReceiptSchema = creationReceiptSchema.extend({
+const loanReceiptSchema = <T extends 'checkout' | 'return'>(type: T) => creationReceiptSchema.extend({
   data: creationDataSchema.extend({
     event: z.object({
       id: entityIdSchema,
       cabinetId: entityIdSchema,
       keyId: entityIdSchema,
-      type: z.literal('checkout'),
+      type: z.literal(type),
       relatedLoanId: entityIdSchema,
     }),
   }),
 });
+export const checkoutReceiptSchema = loanReceiptSchema('checkout');
+export const returnReceiptSchema = loanReceiptSchema('return');
 
 export function registerKeyOperationResultRoutes(app: FastifyInstance): void {
   app.get('/cabinets/:cabinetId/keys/creation-result', async (request, reply) => {
