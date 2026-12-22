@@ -3,26 +3,62 @@ name: Publish EAS Update
 on:
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Check the release without publishing an update
+        type: boolean
+        default: true
+        required: true
+      channel:
+        description: Use dev for preview or main for production
+        type: choice
+        options: [preview, production]
+        default: preview
+        required: true
+      platform:
+        description: Target devices
+        type: choice
+        options: [all, android, ios]
+        default: all
+        required: true
+      runtime:
+        description: Installed app version (X.Y.Z)
+        type: string
+        required: true
+      rollout:
+        description: Initial production percentage (1-100). Preview always uses 100%.
+        type: number
+        default: 5
+        required: true
       message:
         description: Update message shown in EAS
-        required: true
-        default: Production OTA update
         type: string
+        required: true
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: ota-${{ inputs.channel }}
+  cancel-in-progress: false
 
 jobs:
   publish:
-    name: Publish production OTA update
+    if: (github.ref == 'refs/heads/main' && inputs.channel == 'production') || (github.ref == 'refs/heads/dev' && inputs.channel == 'preview')
+    environment: ota-${{ inputs.channel }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      UPDATE_MESSAGE: ${{ inputs.message }}
+      VERIFY_ONLY: ${{ inputs.verify_only }}
+      OTA_CHANNEL: ${{ inputs.channel }}
+      OTA_PLATFORM: ${{ inputs.platform }}
+      OTA_RUNTIME: ${{ inputs.runtime }}
+      OTA_ROLLOUT: ${{ inputs.channel == 'preview' && '100' || inputs.rollout }}
+      OTA_MESSAGE: ${{ inputs.message }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up pnpm and Node.js
         uses: pnpm/setup@v2
@@ -31,12 +67,40 @@ jobs:
           cache: true
           require-lockfile: true
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Verify release inputs and successful CI for the branch tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/check-ota.mjs inputs
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA" || { echo "Run again on the latest commit."; exit 1; }
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=$GITHUB_REF_NAME&event=push&head_sha=$GITHUB_SHA&per_page=1"
+          test "$(gh api "$runs" --jq '.workflow_runs[0].conclusion')" = success || { echo "CI must pass on this commit first."; exit 1; }
 
-      - name: Check EAS credentials
-        run: test -n "$EXPO_TOKEN" || { echo 'Repository secret EXPO_TOKEN is required.'; exit 1; }
+      - name: Build shared contracts
+        run: pnpm --filter @uniclife/shared build
 
-      - name: Publish to production channel
+      - name: Check EAS mapping, environment and native compatibility, then publish
         working-directory: frontend
-        run: pnpm dlx eas-cli@latest update --channel production --message "$UPDATE_MESSAGE" --environment production --non-interactive
+        shell: bash
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          test -n "$EXPO_TOKEN" || { echo 'EXPO_TOKEN is required.'; exit 1; }
+          eas_cli() { pnpm dlx eas-cli@28.3.1 "$@"; }
+          # Never publish preview code to a branch linked to production.
+          eas_cli channel:view production --json --non-interactive | node ../scripts/check-ota.mjs channel production
+          if [[ "$OTA_CHANNEL" == preview ]]; then
+            eas_cli channel:view preview --json --non-interactive | node ../scripts/check-ota.mjs channel preview
+          fi
+          eas_cli env:exec "$OTA_CHANNEL" 'env -u EXPO_TOKEN node ../scripts/check-ota.mjs native' --non-interactive
+          if [[ "$VERIFY_ONLY" != false ]]; then
+            echo "Validated $OTA_CHANNEL · $OTA_PLATFORM · $OTA_RUNTIME · $GITHUB_SHA. No update was published." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          eas_cli update --branch "$OTA_CHANNEL" --platform "$OTA_PLATFORM" --environment "$OTA_CHANNEL" \
+            --rollout-percentage "$OTA_ROLLOUT" --message="$OTA_MESSAGE" --non-interactive --json > "$RUNNER_TEMP/ota.json"
+          {
+            echo "### $OTA_CHANNEL · $OTA_RUNTIME · $OTA_ROLLOUT%"
+            echo "Commit $GITHUB_SHA"
+            jq -r '.[] | "- \(.platform) · group \(.group) · update \(.id)"' "$RUNNER_TEMP/ota.json"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -30,6 +30,14 @@ beforeEach(() => {
   mockActions.setOfflineMode.mockReset().mockResolvedValue(undefined);
 });
 
+it.each([true, false])('shows the queue protection warning even in offline mode (%s) without a discard action', async (offlineMode) => {
+  mockState = { ...initialState, offlineMode, offlineConflictCount: 1, offlineSyncStatus: 'blocked' };
+  const screen = await render(<OfflineSyncBanner />);
+
+  expect(screen.getByText('common.offlineOutboxBlocked')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
 it('keeps normal replay as a status and removes it after success', async () => {
   mockState = { ...initialState, offlineSyncStatus: 'syncing', offlinePendingCount: 1 };
   const screen = await render(<OfflineSyncBanner />);

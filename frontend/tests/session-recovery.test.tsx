@@ -396,6 +396,62 @@ describe('persisted session recovery', () => {
     expect(mockClearSessionUser).toHaveBeenCalledTimes(1);
   });
 
+  it('protects an incompatible queue through launch, refresh, new attempts and sign-out', async () => {
+    mockSession.mockResolvedValue({ user });
+    const cached = cachedWorkspace();
+    await saveOfflineWorkspaceSnapshot(user.id, cached);
+    const key = `uniclife.offline-outbox.v1.${user.id}`;
+    const raw = JSON.stringify([pendingRename(), { type: 'new-action' }, pendingRename('last-request')]);
+    await AsyncStorage.setItem(key, raw);
+
+    const { result } = await renderSession();
+    expect(result.current.state).toMatchObject({
+      sessionStatus: 'authenticated', online: true, offlineSyncStatus: 'blocked', offlineRetryPending: false,
+    });
+    await act(async () => {
+      await result.current.actions.refresh();
+      const blocked = { code: 'OFFLINE_OUTBOX_BLOCKED' };
+      await expect(result.current.actions.listOfflineConflicts()).rejects.toMatchObject(blocked);
+      await expect(result.current.actions.resolveOfflineConflict(pendingRename().id, { type: 'retry' }))
+        .rejects.toMatchObject(blocked);
+      await expect(result.current.actions.resolveOfflineConflict(pendingRename().id, { type: 'discard', expectedDependentCount: 0 }))
+        .rejects.toMatchObject(blocked);
+      await expect(result.current.actions.renameCabinet({ cabinetId: 'cabinet-offline', name: 'New' }))
+        .rejects.toMatchObject({ code: 'OFFLINE_OUTBOX_BLOCKED' });
+      await result.current.actions.signOut();
+    });
+    expect(mockRenameCabinet).not.toHaveBeenCalled();
+    expect(result.current.state.sessionStatus).toBe('anonymous');
+    await expect(AsyncStorage.getItem(key)).resolves.toBe(raw);
+    await expect(AsyncStorage.getItem(`uniclife.offline-workspace.v1.${user.id}`)).resolves.toBe(JSON.stringify(cached));
+  });
+
+  it('opens cached data without appending to an unreadable queue and resumes in order once compatible', async () => {
+    mockSession.mockRejectedValue(new ApiError(0, 'OFFLINE', 'Offline'));
+    const cached = cachedWorkspace();
+    cached.memberships = cabinetDetail(cabinetSummary('cabinet-offline'), []).members.map(({ membership }) => membership);
+    await saveOfflineWorkspaceSnapshot(user.id, cached);
+    const key = `uniclife.offline-outbox.v1.${user.id}`;
+    await AsyncStorage.setItem(key, 'not-json');
+    const { result } = await renderSession();
+    expect(result.current.state).toMatchObject({
+      sessionStatus: 'authenticated', online: false, offlineSyncStatus: 'blocked', cabinets: cached.cabinets,
+    });
+    await act(async () => {
+      await expect(result.current.actions.renameCabinet({ cabinetId: 'cabinet-offline', name: 'New' }))
+        .rejects.toMatchObject({ code: 'OFFLINE_OUTBOX_BLOCKED' });
+    });
+    await expect(AsyncStorage.getItem(key)).resolves.toBe('not-json');
+
+    const queue = [pendingRename(), pendingRename('request-second-rename')];
+    await AsyncStorage.setItem(key, JSON.stringify(queue));
+    mockSession.mockResolvedValue({ user });
+    await act(async () => { await result.current.actions.refresh(); });
+    expect(mockRenameCabinet.mock.calls.map(([, , input]) => input.requestId)).toEqual(queue.map(({ id }) => id));
+    expect(result.current.state.offlineSyncStatus).toBe('success');
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
   it('renders the cached workspace while session validation and workspace refresh are still pending', async () => {
     const session = deferred<{ user: CurrentUserAccount }>();
     const remoteCabinets = deferred<CabinetSummary[]>();
@@ -715,6 +771,26 @@ describe('persisted session recovery', () => {
     await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
   });
 
+  it('restores one conflict for a checkout and its dependent return after restarting offline', async () => {
+    const { cabinetId, availableKey } = mockSharedCabinet();
+    const initial = await renderSession();
+    await act(async () => { await initial.result.current.actions.setOfflineMode({ enabled: true }); });
+    const queue = conflictedLoan(cabinetId, availableKey.id);
+    queue[1].status = 'conflict';
+    await saveOfflineOutbox(user.id, queue);
+    await initial.unmount();
+
+    const { result } = await renderSession();
+    expect(result.current.state).toMatchObject({
+      offlineMode: true, offlineSyncStatus: 'conflict', offlineConflictCount: 1, offlinePendingCount: 0,
+    });
+    await expect(result.current.actions.listOfflineConflicts()).resolves.toMatchObject([
+      { operation: { id: queue[0].id }, dependentCount: 1 },
+    ]);
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual(queue);
+    expect(mockSyncLoan).not.toHaveBeenCalled();
+  });
+
   it('discards only the reviewed conflict and its paired return, without waiting for a refresh or reviving it', async () => {
     const { cabinetId, availableKey } = mockSharedCabinet();
     const { result } = await renderSession();
@@ -791,9 +867,10 @@ describe('persisted session recovery', () => {
     expect(mockSyncLoan).toHaveBeenCalledTimes(1);
   });
 
-  it('queues shared key work after disconnect, pauses it in manual offline mode, and replays it on exit', async () => {
+  it.each([false, true])('replays queued key creation, checkout and return on exit from manual offline mode (restart %s)', async (restart) => {
     const { cabinetId, availableKey, borrowedKey, borrowedLoan, emptySlot, detail } = mockSharedCabinet();
-    const { result } = await renderSession();
+    const initial = await renderSession();
+    const { result } = initial;
     const addInput = { cabinetId, slotId: emptySlot.id, name: 'Queued shared key', requestId: 'shared-add' };
     let queuedKeyId = '';
     let queuedLoanId: string | undefined;
@@ -823,15 +900,21 @@ describe('persisted session recovery', () => {
       expect.objectContaining({ type: 'return', id: 'shared-return', keyId: queuedKeyId, input: expect.objectContaining({ loanId: queuedLoanId }) }),
     ]);
     expect(mockAddKey).not.toHaveBeenCalled();
+    expect(mockSyncLoan).not.toHaveBeenCalled();
     expect(mockCheckoutKey).not.toHaveBeenCalled();
     expect(mockReturnKey).not.toHaveBeenCalled();
 
+    if (restart) await initial.unmount();
+    const resumed = restart ? await renderSession() : initial;
+    expect(resumed.result.current.state).toMatchObject({ offlineMode: true, offlinePendingCount: 3 });
     const syncedKey = { ...workspaceKey(cabinetId, 'shared-key-synced', 'available'), slotId: emptySlot.id };
     mockAddKey.mockResolvedValueOnce({ key: syncedKey });
     mockSyncLoan.mockResolvedValueOnce({ loanId: 'shared-loan-synced' });
     mockGetCabinet.mockResolvedValueOnce({ ...detail, keys: [...detail.keys, syncedKey] });
-    await act(async () => { await result.current.actions.setOfflineMode({ enabled: false }); });
+    await act(async () => { await resumed.result.current.actions.setOfflineMode({ enabled: false }); });
 
+    expect(mockAddKey).toHaveBeenCalledTimes(1);
+    expect(mockSyncLoan).toHaveBeenCalledTimes(1);
     expect(mockAddKey).toHaveBeenCalledWith(expect.any(String), cabinetId, expect.objectContaining({ requestId: 'shared-add' }));
     expect(mockSyncLoan).toHaveBeenCalledWith(expect.any(String), syncedKey.id, expect.objectContaining({
       checkout: expect.objectContaining({ requestId: 'shared-checkout' }),
@@ -839,7 +922,7 @@ describe('persisted session recovery', () => {
     }));
     expect(mockCheckoutKey).not.toHaveBeenCalled();
     expect(mockReturnKey).not.toHaveBeenCalled();
-    expect(result.current.state).toMatchObject({ online: true, offlineMode: false, offlinePendingCount: 0 });
+    expect(resumed.result.current.state).toMatchObject({ online: true, offlineMode: false, offlinePendingCount: 0 });
     await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
   });
 

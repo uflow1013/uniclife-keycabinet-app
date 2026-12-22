@@ -11,6 +11,7 @@ import { AppProvider, useApp } from '@/app-state';
 import { I18nProvider, useTranslation } from '@/i18n';
 import { NotificationsProvider } from '@/features/notifications/notifications-provider';
 import { SystemNotifications } from '@/features/notifications/system-notifications';
+import { AppUpdatesProvider } from '@/features/app-refresh/app-updates';
 import { AppAutoRefresh } from '@/features/app-refresh/app-auto-refresh';
 import { AndroidUpdatePrompt } from '@/features/app-refresh/android-update-prompt';
 import { NetworkRecovery } from '@/features/app-refresh/network-recovery';
@@ -70,10 +71,12 @@ export default function RootLayout() {
         <AppProvider>
           <AppAutoRefresh />
           <NetworkRecovery />
-          <NotificationsProvider>
-            <SystemNotifications />
-            <AppNavigation />
-          </NotificationsProvider>
+          <AppUpdatesProvider>
+            <NotificationsProvider>
+              <SystemNotifications />
+              <AppNavigation />
+            </NotificationsProvider>
+          </AppUpdatesProvider>
         </AppProvider>
       </I18nProvider>
     </AppUiProvider>

@@ -38,7 +38,7 @@ export type {
 } from '@uniclife/shared';
 
 export type SessionStatus = 'anonymous' | 'authenticated' | 'expired';
-export type OfflineSyncStatus = 'idle' | 'syncing' | 'success' | 'conflict';
+export type OfflineSyncStatus = 'idle' | 'syncing' | 'success' | 'conflict' | 'blocked';
 
 export type AppState = {
   hydrated: boolean;
