@@ -19,4 +19,17 @@ describe('admin session codec', () => {
     expect(verifySignedSession(token, `${secret}-wrong`, 2_000)).toBeNull();
     expect(verifySignedSession(token, secret, 61_000)).toBeNull();
   });
+
+  it('requires exactly two non-empty segments even with trailing separators', () => {
+    const token = createSignedSession('admin@example.com', secret, 60_000, 1_000);
+    const [payload, signature] = token.split('.');
+    for (const invalid of [payload, `${payload}.`, `.${signature}`, `${token}.`, `${token}..extra`]) {
+      expect(verifySignedSession(invalid, secret, 2_000)).toBeNull();
+    }
+  });
+
+  it('rejects oversized sessions even when signed', () => {
+    const token = createSignedSession('a'.repeat(2048), secret, 60_000, 1_000);
+    expect(verifySignedSession(token, secret, 2_000)).toBeNull();
+  });
 });

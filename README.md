@@ -35,7 +35,7 @@ origin  -> git@github.com:ytwl1013/uniclife-keycabinet-app.git
 gitlab  -> https://gitlab.uniclife.cn/ai-strategy-department/uniclife-keycabinet-app.git
 ```
 
-`dev` 是日常集成分支，`main` 是生产发布分支。禁止直接向这两个分支推送；实现改动通过 GitHub Pull Request 合入 `dev`，准备发布时再通过 GitHub Pull Request 将 `dev` 合入 `main`。GitHub Actions 通过后，Render 才会从 `main` 自动部署后端。
+`dev` 是日常集成分支，`main` 是生产发布分支。禁止直接向这两个分支推送；实现改动通过 GitHub Pull Request 合入 `dev`，准备发布时再通过 GitHub Pull Request 将 `dev` 合入 `main`。GitHub Actions 通过后，Render 才会从 `main` 按服务的路径过滤规则自动部署。
 
 ### 开始一项工作
 
@@ -59,7 +59,7 @@ git push -u origin feat/short-description
 1. 确认 `dev` 的功能、迁移和测试已经完成。
 2. 在 GitHub 创建 `dev -> main` 的 Pull Request。
 3. `CI / check` 通过并审核后合并；不要直接推送 `main`。
-4. 若本次提交涉及 `backend/`、`shared/` 或 `render.yaml`，Render 会在 GitHub 检查通过后自动部署。
+4. API 和业务管理后台是同一 Render 环境的两个 Web Service。按模板，`backend/` 变更触发 API，`admin/` 变更触发 Admin，共享契约和工作区依赖变更触发两者。管理后台使用独立的 [部署模板](deploy/render-admin.yaml)，登录入口为该服务的 `/login`，详见[部署说明](docs/deployment/README.md#render-业务管理后台)。
 5. 部署结束后访问 `https://<service>.onrender.com/api/v1/health`，确认响应中的 `code` 为 `OK`。
 
 ### 下载页、固定二维码与 Android release

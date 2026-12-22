@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { ProductForm } from '@/components/product-form';
-import { safeAdminApi } from '@/lib/admin-api';
+import { requireAdminPageSession, safeAdminApi } from '@/lib/admin-api';
 import { getAdminEnvironmentName } from '@/lib/env';
 
 export const metadata: Metadata = { title: '编辑产品' };
@@ -14,6 +14,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
   const productId = entityIdSchema.safeParse(raw.productId);
   const environment = getAdminEnvironmentName();
   if (!productId.success) {
+    await requireAdminPageSession();
     return (
       <>
         <PageHeader description="管理产品展示资料和批量生产二维码。" environment={environment} title="编辑产品" />

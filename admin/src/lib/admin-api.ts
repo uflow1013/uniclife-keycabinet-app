@@ -1,9 +1,11 @@
 import 'server-only';
 
 import { apiEnvelopeSchema, type ApiEnvelope } from '@uniclife/shared';
+import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { getAdminServerEnv } from './env';
+import { getAdminSession } from './session';
 
 export class AdminApiError extends Error {
   constructor(
@@ -23,6 +25,18 @@ type RequestOptions = {
 
 const initialRequestTimeoutMs = 8_000;
 const coldStartRetryTimeoutMs = 60_000;
+
+export async function requireAdminPageSession() {
+  const session = await getAdminSession();
+  if (!session) redirect('/login');
+  return session;
+}
+
+async function requireAdminApiSession() {
+  if (!(await getAdminSession())) {
+    throw new AdminApiError('ADMIN_SESSION_REQUIRED', '登录会话已过期', 401);
+  }
+}
 
 function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
@@ -44,6 +58,8 @@ export async function requestAdminApi<T>(
   dataSchema: z.ZodType<T>,
   options: RequestOptions = {},
 ): Promise<T> {
+  // Server components can run independently of their layout's redirect.
+  await requireAdminApiSession();
   let environment;
   try {
     environment = getAdminServerEnv();
@@ -61,6 +77,7 @@ export async function requestAdminApi<T>(
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     cache: 'no-store',
+    redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
   });
 
@@ -70,15 +87,14 @@ export async function requestAdminApi<T>(
   } catch (error) {
     if (method !== 'GET') throw transportError(error);
 
+    await requireAdminApiSession();
     console.warn('[admin-api] GET request failed; retrying for a cold backend', {
-      path,
       errorName: error instanceof Error ? error.name : 'UnknownError',
     });
     try {
       response = await request(coldStartRetryTimeoutMs);
     } catch (retryError) {
       console.error('[admin-api] GET request failed after cold-start retry', {
-        path,
         errorName: retryError instanceof Error ? retryError.name : 'UnknownError',
       });
       throw transportError(retryError);
@@ -108,6 +124,9 @@ export async function safeAdminApi<T>(
   try {
     return { data: await requestAdminApi(path, dataSchema), error: null };
   } catch (error) {
+    if (error instanceof AdminApiError && error.code === 'ADMIN_SESSION_REQUIRED') {
+      redirect('/login');
+    }
     return {
       data: null,
       error: error instanceof AdminApiError ? error.message : '管理数据加载失败',

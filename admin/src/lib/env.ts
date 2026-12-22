@@ -11,7 +11,7 @@ const protectedValueSchema = z
 const serverEnvSchema = z
   .object({
     APP_ENV: z.enum(['dev', 'pro']).default('dev'),
-    API_BASE_URL_DEV: z.string().url(),
+    API_BASE_URL_DEV: z.string().url().optional(),
     API_BASE_URL_PRO: z.string().url(),
     ADMIN_USERNAME: z.string().trim().email().transform((value) => value.toLowerCase()),
     ADMIN_PASSWORD_HASH: z.string().regex(/^\$2[aby]\$\d{2}\$.{53}$/),
@@ -22,12 +22,19 @@ const serverEnvSchema = z
     ADMIN_API_TOKEN_PRO: protectedValueSchema.optional(),
   })
   .superRefine((value, context) => {
-    const selectedUrl = new URL(value.APP_ENV === 'pro' ? value.API_BASE_URL_PRO : value.API_BASE_URL_DEV);
-    if (value.APP_ENV === 'pro' && selectedUrl.protocol !== 'https:') {
+    const address = value.APP_ENV === 'pro' ? value.API_BASE_URL_PRO : value.API_BASE_URL_DEV;
+    if (!address || !URL.canParse(address)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Missing or invalid admin API URL' });
+      return;
+    }
+    const selectedUrl = new URL(address);
+    if (value.APP_ENV === 'pro' && (selectedUrl.protocol !== 'https:' ||
+        selectedUrl.username || selectedUrl.password || selectedUrl.pathname !== '/' ||
+        selectedUrl.search || selectedUrl.hash)) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['API_BASE_URL_PRO'],
-        message: 'The production API must use HTTPS',
+        message: 'The production API must use an HTTPS origin',
       });
     }
     const selectedToken = value.APP_ENV === 'pro' ? value.ADMIN_API_TOKEN_PRO : value.ADMIN_API_TOKEN_DEV;
@@ -51,12 +58,12 @@ let cachedEnvironment: AdminServerEnv | undefined;
 export function getAdminServerEnv(): AdminServerEnv {
   if (cachedEnvironment) return cachedEnvironment;
   const parsed = serverEnvSchema.safeParse(process.env);
-  if (!parsed.success) {
+  if (!parsed.success || (process.env.RENDER && (parsed.data.APP_ENV !== 'pro' || !parsed.data.ADMIN_API_TOKEN_PRO))) {
     throw new Error('ADMIN_CONFIGURATION_INVALID');
   }
   const apiBaseUrl = (parsed.data.APP_ENV === 'pro'
     ? parsed.data.API_BASE_URL_PRO
-    : parsed.data.API_BASE_URL_DEV
+    : parsed.data.API_BASE_URL_DEV!
   ).replace(/\/$/, '');
   const adminApiToken = (parsed.data.APP_ENV === 'pro'
     ? parsed.data.ADMIN_API_TOKEN_PRO
