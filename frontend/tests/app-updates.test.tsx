@@ -146,6 +146,36 @@ it('throttles foreground checks and prevents parallel manual checks while downlo
   expect(reload).not.toHaveBeenCalled();
 });
 
+it.each(['manual', 'network'])('defers the download if %s offline mode starts during a check', async (source) => {
+  let finish!: (value: unknown) => void;
+  check.mockResolvedValue({ isAvailable: true });
+  check.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const screen = await render(view());
+  await act(async () => {
+    jest.advanceTimersByTime(6 * 60 * 60 * 1000);
+    onAppState('active');
+  });
+  expect(check).toHaveBeenCalledTimes(1);
+  const setOffline = async (offline: boolean) => {
+    if (source === 'network') {
+      await act(async () => mockNetwork({ isConnected: !offline }));
+    } else {
+      mockState.offlineMode = offline;
+      await screen.rerender(view());
+    }
+  };
+  await setOffline(true);
+  await act(async () => finish({ isAvailable: true }));
+  expect(fetchUpdate).not.toHaveBeenCalled();
+  expect(screen.getByText('ota.offline')).toBeTruthy();
+
+  await setOffline(false);
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(fetchUpdate).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('ota.ready')).toBeTruthy();
+  expect(reload).not.toHaveBeenCalled();
+});
+
 it('allows a real check on a connected but unvalidated network', async () => {
   const screen = await render(view());
   await act(async () => mockNetwork({ isConnected: true, isInternetReachable: false }));

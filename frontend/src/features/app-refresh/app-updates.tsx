@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
 import * as Updates from 'expo-updates';
 import {
-  createContext, type PropsWithChildren, useCallback, useContext, useEffect, useRef, useState,
+  createContext, type PropsWithChildren, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState,
 } from 'react';
 import { AppState, Platform } from 'react-native';
 
@@ -57,6 +57,9 @@ function NativeUpdates({ children }: PropsWithChildren) {
   const lastAttempt = useRef(0);
   const { hydrated, offlineMode } = state;
   const offline = !connected || offlineMode;
+  const offlineRef = useRef(offline);
+  useLayoutEffect(() => { offlineRef.current = offline; }, [offline]);
+
   const pending = native.isUpdatePending || phase === 'ready' || phase === 'restartFailed';
   const nativeBusy = native.isStartupProcedureRunning || native.isChecking || native.isDownloading || native.isRestarting;
 
@@ -96,6 +99,11 @@ function NativeUpdates({ children }: PropsWithChildren) {
       if (!result.isAvailable && !result.isRollBackToEmbedded) {
         setPhase(result.reason === Updates.UpdateCheckResultNotAvailableReason.UPDATE_PREVIOUSLY_FAILED
           ? 'failed' : 'current');
+        return;
+      }
+      // Offline mode or connectivity may have changed while the manifest was in flight.
+      if (offlineRef.current) {
+        setPhase('idle');
         return;
       }
       setPhase('downloading');
