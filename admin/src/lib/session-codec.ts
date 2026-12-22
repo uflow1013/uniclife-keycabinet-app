@@ -32,8 +32,9 @@ export function verifySignedSession(
   secret: string,
   now = Date.now(),
 ): SessionPayload | null {
-  const [encodedPayload, providedSignature, extra] = token.split('.');
-  if (!encodedPayload || !providedSignature || extra || token.length > 2048) return null;
+  if (token.length > 2048) return null;
+  const [encodedPayload, providedSignature, extra] = token.split('.', 3);
+  if (!encodedPayload || !providedSignature || extra !== undefined) return null;
   const expectedSignature = sign(encodedPayload, secret);
   const signatureLengthMatches =
     providedSignature.length === expectedSignature.length &&

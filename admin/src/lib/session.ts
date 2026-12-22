@@ -46,5 +46,12 @@ export async function getAdminSession(): Promise<{ username: string } | null> {
 
 export async function deleteAdminSession(): Promise<void> {
   const cookieStore = await cookies();
-  cookieStore.delete(cookieName());
+  // Browsers require Secure and Path=/ even when expiring a __Host- cookie.
+  cookieStore.set(cookieName(), '', {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 0,
+  });
 }

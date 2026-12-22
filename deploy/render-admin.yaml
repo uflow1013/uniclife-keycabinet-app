@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+# Standalone service in the same Render environment as the API.
+services:
+  - type: web
+    name: uniclife-keycabinet-admin
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: pnpm --filter @uniclife/admin... install --frozen-lockfile && pnpm --filter @uniclife/shared build && pnpm --filter @uniclife/admin build:pro
+    startCommand: cd admin && node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port "$PORT"
+    healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - admin/**
+        - shared/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - deploy/render-admin.yaml
+    envVars:
+      - key: NODE_VERSION
+        value: "24.x"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: APP_ENV
+        value: pro
+      - key: ADMIN_SESSION_TTL_HOURS
+        value: "8"
+      - key: ADMIN_SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: API_BASE_URL_PRO
+        sync: false
+      - key: ADMIN_API_TOKEN_PRO
+        sync: false

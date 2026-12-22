@@ -1,4 +1,4 @@
-import { Card, Chip } from '@heroui/react';
+import { Chip } from '@heroui/react';
 import { Activity, CheckCircle2, Database, ShieldCheck, Sparkles } from 'lucide-react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -21,7 +21,7 @@ export default async function LoginPage() {
   if (await getAdminSession()) redirect('/');
 
   return (
-    <main className="relative grid min-h-screen place-items-center overflow-hidden px-5 py-10">
+    <main className="relative grid min-h-dvh place-items-center overflow-hidden px-3 py-4 sm:px-5 sm:py-7">
       <div className="pointer-events-none absolute -left-32 top-[-15%] size-[520px] rounded-full bg-blue-200/35 blur-[100px]" />
       <div className="pointer-events-none absolute -bottom-48 right-[-8%] size-[520px] rounded-full bg-violet-200/25 blur-[110px]" />
 
@@ -29,7 +29,7 @@ export default async function LoginPage() {
         <section className="relative overflow-hidden bg-zinc-950 px-10 py-11 text-white max-md:hidden">
           <div className="absolute inset-0 opacity-60 [background-image:radial-gradient(circle_at_20%_10%,rgba(38,151,255,0.48),transparent_32%),radial-gradient(circle_at_90%_90%,rgba(118,83,255,0.30),transparent_32%)]" />
           <div className="relative flex h-full min-h-[540px] flex-col">
-            <div className="brightness-0 invert">
+            <div className="invert">
               <BrandMark />
             </div>
             <div className="my-auto py-12">
@@ -61,22 +61,16 @@ export default async function LoginPage() {
           </div>
         </section>
 
-        <section className="flex items-center px-10 py-12 max-sm:px-6">
+        <section className="flex min-w-0 items-center px-4 py-6 sm:px-7 lg:px-10 lg:py-8">
           <div className="w-full">
-            <div className="mb-8 hidden max-md:block">
+            <div className="mb-4 hidden max-md:block">
               <BrandMark />
             </div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-600">Administrator</p>
-            <h2 className="mt-2 text-[28px] font-semibold tracking-[-0.04em] text-zinc-950">欢迎回来</h2>
-            <p className="mt-2 text-sm leading-6 text-zinc-500">请使用服务器环境中配置的管理员账户登录。</p>
-            <Card className="mt-6 border-blue-100 bg-blue-50/70 shadow-none">
-              <Card.Content className="flex gap-3 p-3.5">
-                <ShieldCheck aria-hidden="true" className="mt-0.5 shrink-0 text-blue-600" size={17} />
-                <p className="text-[11px] leading-5 text-blue-800/75">凭据只在服务端校验；连续失败会触发临时限流，登录会话不会写入浏览器存储。</p>
-              </Card.Content>
-            </Card>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-600 max-md:hidden">Administrator</p>
+            <h2 className="mt-1 text-[28px] font-semibold tracking-[-0.04em] text-zinc-950">欢迎回来</h2>
+            <p className="mt-1 text-sm leading-6 text-zinc-500">请使用管理员账号登录 UnicLife 管理后台。</p>
             <LoginForm />
-            <p className="mt-6 text-center text-[11px] text-zinc-400">UnicLife 管理控制台 · 仅限授权人员</p>
+            <p className="mt-4 text-center text-[11px] text-zinc-500">仅限授权人员使用，连续登录失败将暂时限制登录。</p>
           </div>
         </section>
       </div>
