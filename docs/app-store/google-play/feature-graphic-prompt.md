@@ -1,0 +1,11 @@
+# 置顶大图提示词
+
+生成方式：内置 image_gen。生成后进行像素尺寸导出，得到 1024 × 500 PNG。
+
+Use case: ads-marketing / compositing.
+Create ONE finished landscape feature graphic for the UnicLife key management app. Intended exact export is 1024 x 500 pixels, aspect ratio 2.048:1; compose for this wide ratio, ideally render at 2048 x 1000.
+Reference image 1: approved UnicLife editorial collage campaign. Preserve its warm ivory and pale blue palette, cobalt outline key-loop, large navy typography, flat oversized UI sheets, soft shadows and confident clean collage style. Reference image 2: the real production brand app icon, use its simple flat WHITE U with blue keyhole on cobalt square; don't redesign the logo.
+Recompose for ONE unified wide banner, NOT three vertical panels, NO dividers.
+Left 45 percent: small actual app icon and wordmark 'UnicLife' at upper left, then bold oversized navy headline verbatim 'Every key.\nOne place.' and one short gray subtitle 'Key management, made clear.' Ample uncluttered ivory space. Typography must be sharp and extremely readable at final 1024x500 size. Safe margins 50px at final size.
+Right 55 percent: on pale powder blue, a pair of oversized slightly rotated flat software UI cards, clearly PAPER-LIKE UI CROPS not phones, partly cropped by right/bottom image boundaries. Frontmost card echoes actual home screen: title 'Keys currently out', orange key symbol, '2 keys out', smaller '0 overdue', cobalt 'Return' pill. Behind, a partial Activity card with 'Activity' heading, orange 'Check-out' pill, a small blue 'Key updated' pill and subtle gray divider lines. Only minimal meaningful UI text, no tiny unreadable paragraphs or personal names. One cobalt-blue abstract key-loop line flows behind cards and links to left typography, as in approved reference. Tiny orange key motif near cards optional, restrained.
+Keep center balanced and corners calm. Attractive premium editorial design, mostly flat, slight shadow for layering, no glossy lighting, no platform plinth. NO smartphone bodies, NO Apple or Android hardware, NO dynamic island, cameras, status bars, bezels or side buttons. NO physical cabinet as hero. NO store badges, ratings, award claims, extra logos, download buttons, watermarks. Clean exact English spelling. Full bleed image, no border or exterior margin.

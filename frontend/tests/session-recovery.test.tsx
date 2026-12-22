@@ -59,6 +59,7 @@ const mockListFeedbackHistory = jest.fn();
 const mockRenameCabinet = jest.fn();
 const mockAddKey = jest.fn();
 const mockCheckoutKey = jest.fn();
+const mockSyncLoan = jest.fn();
 const mockReturnKey = jest.fn();
 const mockUpdateProfile = jest.fn();
 const mockLoadLocalProfileAvatar = jest.fn<Promise<string | undefined>, [string]>();
@@ -81,6 +82,7 @@ jest.mock('@/api/backend', () => ({
   backendApi: {
     addKey: (...args: unknown[]) => mockAddKey(...args),
     checkoutKey: (...args: unknown[]) => mockCheckoutKey(...args),
+    syncLoan: (...args: unknown[]) => mockSyncLoan(...args),
     getCabinet: (...args: unknown[]) => mockGetCabinet(...args),
     listCabinets: (...args: unknown[]) => mockListCabinets(...args),
     listEvents: (...args: unknown[]) => mockListEvents(...args),
@@ -124,6 +126,19 @@ function pendingRename(id = 'request-pending-rename'): OfflineOperation {
     type: 'rename_cabinet',
     input: { requestId: id, expectedVersion: 4, name: 'Offline cabinet' },
   };
+}
+
+function conflictedLoan(cabinetId: string, keyId: string): OfflineOperation[] {
+  const common = {
+    cabinetId, keyId, actorUserId: user.id, createdAt: '2026-12-14T07:30:00.000Z', baseCabinetVersion: 1,
+  };
+  return [{
+    ...common, type: 'checkout', id: 'local-checkout-a', status: 'conflict', conflictCode: 'LOAN_TIME_OVERLAP',
+    input: { requestId: 'local-checkout-a', borrowerName: 'A', checkedOutAt: common.createdAt },
+  }, {
+    ...common, type: 'return', id: 'local-return-a', status: 'pending',
+    input: { requestId: 'local-return-a', loanId: 'local-loan-local-checkout-a', returnedAt: '2026-12-14T10:30:00.000Z' },
+  }];
 }
 
 function cachedWorkspace(account = user): OfflineWorkspaceSnapshot {
@@ -700,6 +715,82 @@ describe('persisted session recovery', () => {
     await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
   });
 
+  it('discards only the reviewed conflict and its paired return, without waiting for a refresh or reviving it', async () => {
+    const { cabinetId, availableKey } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const queue = conflictedLoan(cabinetId, availableKey.id);
+    const other: OfflineOperation = { ...pendingRename(), status: 'conflict', conflictCode: 'EDIT_CONFLICT' };
+    const waiting = deferred<void>();
+    mockRenameCabinet.mockReturnValueOnce(waiting.promise);
+    const independent = pendingRename('unrelated-request');
+    independent.cabinetId = 'independent-cabinet';
+    await saveOfflineOutbox(user.id, [...queue, other, independent]);
+    const refreshing = result.current.actions.refresh();
+    await waitFor(() => expect(mockRenameCabinet).toHaveBeenCalledTimes(1));
+    await expect(result.current.actions.listOfflineConflicts()).resolves.toMatchObject([
+      { dependentCount: 1, keyName: availableKey.name, returnedAt: '2026-12-14T10:30:00.000Z' },
+      { dependentCount: 0 },
+    ]);
+    await act(async () => {
+      const discard = { type: 'discard', expectedDependentCount: 1 } as const;
+      await expect(result.current.actions.resolveOfflineConflict(queue[0].id, discard)).resolves.toBe('resolved');
+      await expect(result.current.actions.resolveOfflineConflict(queue[0].id, discard)).resolves.toBe('stale');
+      await expect(loadOfflineOutbox(user.id)).resolves.toEqual([other, independent]);
+      waiting.resolve();
+      await refreshing;
+    });
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([other]);
+    expect(mockSyncLoan).not.toHaveBeenCalled();
+    expect(mockReturnKey).not.toHaveBeenCalled();
+    expect(result.current.state.offlineConflictCount).toBe(1);
+  });
+
+  it('persists a correction before sending, returns pending on delay, and settles the original pair exactly once', async () => {
+    const { cabinetId, availableKey } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const queue = conflictedLoan(cabinetId, availableKey.id);
+    await saveOfflineOutbox(user.id, queue);
+    const waiting = deferred<{ loanId: string }>();
+    mockSyncLoan.mockReturnValueOnce(waiting.promise);
+    const correction = {
+      type: 'correct' as const,
+      checkedOutAt: '2026-12-14T07:30:00.000Z',
+      returnedAt: '2026-12-14T09:30:00.000Z',
+      reason: 'Checked the sign-out sheet',
+    };
+    const sending = result.current.actions.resolveOfflineConflict(queue[0].id, correction);
+    await waitFor(() => expect(mockSyncLoan).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1501);
+      await expect(sending).resolves.toBe('pending');
+      await expect(loadOfflineOutbox(user.id)).resolves.toMatchObject([
+        { status: 'pending', correction: { reason: correction.reason, originalReturnedAt: '2026-12-14T10:30:00.000Z' } },
+        { status: 'pending', input: { returnedAt: correction.returnedAt } },
+      ]);
+      await expect(result.current.actions.resolveOfflineConflict(queue[0].id, correction)).resolves.toBe('stale');
+      waiting.resolve({ loanId: 'confirmed-loan' });
+    });
+    await waitFor(() => expect(result.current.state.offlinePendingCount).toBe(0));
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+    expect(mockSyncLoan).toHaveBeenCalledTimes(1);
+    expect(mockReturnKey).not.toHaveBeenCalled();
+  });
+
+  it('does not report success if the selected record still conflicts', async () => {
+    const { cabinetId, availableKey } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const queue = conflictedLoan(cabinetId, availableKey.id);
+    await saveOfflineOutbox(user.id, queue);
+    mockSyncLoan.mockRejectedValueOnce(new ApiError(409, 'LOAN_TIME_OVERLAP', 'Still overlapping'));
+    await act(async () => {
+      await expect(result.current.actions.resolveOfflineConflict(queue[0].id, { type: 'retry' })).resolves.toBe('conflict');
+    });
+    await expect(result.current.actions.listOfflineConflicts()).resolves.toMatchObject([
+      { operation: { conflictCode: 'LOAN_TIME_OVERLAP' }, dependentCount: 1 },
+    ]);
+    expect(mockSyncLoan).toHaveBeenCalledTimes(1);
+  });
+
   it('queues shared key work after disconnect, pauses it in manual offline mode, and replays it on exit', async () => {
     const { cabinetId, availableKey, borrowedKey, borrowedLoan, emptySlot, detail } = mockSharedCabinet();
     const { result } = await renderSession();
@@ -737,14 +828,17 @@ describe('persisted session recovery', () => {
 
     const syncedKey = { ...workspaceKey(cabinetId, 'shared-key-synced', 'available'), slotId: emptySlot.id };
     mockAddKey.mockResolvedValueOnce({ key: syncedKey });
-    mockCheckoutKey.mockResolvedValueOnce({ event: { relatedLoanId: 'shared-loan-synced' } });
-    mockReturnKey.mockResolvedValueOnce({});
+    mockSyncLoan.mockResolvedValueOnce({ loanId: 'shared-loan-synced' });
     mockGetCabinet.mockResolvedValueOnce({ ...detail, keys: [...detail.keys, syncedKey] });
     await act(async () => { await result.current.actions.setOfflineMode({ enabled: false }); });
 
     expect(mockAddKey).toHaveBeenCalledWith(expect.any(String), cabinetId, expect.objectContaining({ requestId: 'shared-add' }));
-    expect(mockCheckoutKey).toHaveBeenCalledWith(expect.any(String), syncedKey.id, expect.objectContaining({ requestId: 'shared-checkout' }));
-    expect(mockReturnKey).toHaveBeenCalledWith(expect.any(String), syncedKey.id, expect.objectContaining({ requestId: 'shared-return', loanId: 'shared-loan-synced' }));
+    expect(mockSyncLoan).toHaveBeenCalledWith(expect.any(String), syncedKey.id, expect.objectContaining({
+      checkout: expect.objectContaining({ requestId: 'shared-checkout' }),
+      returned: expect.objectContaining({ requestId: 'shared-return' }),
+    }));
+    expect(mockCheckoutKey).not.toHaveBeenCalled();
+    expect(mockReturnKey).not.toHaveBeenCalled();
     expect(result.current.state).toMatchObject({ online: true, offlineMode: false, offlinePendingCount: 0 });
     await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
   });
@@ -848,6 +942,100 @@ describe('persisted session recovery', () => {
     });
   });
 
+  describe('checkout acknowledgements', () => {
+    const summary = cabinetSummary('cabinet-checkout-test');
+    const { cabinet } = summary;
+    const key = workspaceKey(cabinet.id, 'key-test', 'available');
+    const input = { keyId: key.id, borrowerName: 'Borrower', checkedOutAt: cabinet.createdAt };
+    const committed = {
+      key: { ...key, status: 'borrowed' },
+      event: {
+        id: 'event-test', type: 'checkout', cabinetId: cabinet.id, keyId: key.id,
+        relatedLoanId: 'loan-test', actorId: user.id, occurredAt: input.checkedOutAt,
+        reversible: false, summaryData: { borrowerName: input.borrowerName },
+      },
+      cabinetVersion: cabinet.version + 1,
+    };
+
+    beforeEach(() => {
+      mockSession.mockResolvedValue({ user });
+      mockListCabinets.mockResolvedValue([summary]);
+      mockGetCabinet.mockResolvedValue(cabinetDetail(summary, [key]));
+    });
+
+    it('keeps a confirmed checkout when cache persistence and the background refresh fail', async () => {
+      const { result } = await renderSession();
+      const refreshing = deferred<{ user: CurrentUserAccount }>();
+      mockSession.mockReturnValueOnce(refreshing.promise);
+      mockCheckoutKey.mockResolvedValueOnce(committed);
+      jest.mocked(AsyncStorage.setItem).mockClear()
+        .mockRejectedValueOnce(new Error('Server snapshot unavailable'))
+        .mockRejectedValueOnce(new Error('Workspace snapshot unavailable'));
+      await act(async () => {
+        await result.current.actions.checkOutKey(input);
+      });
+      expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
+      expect(result.current.state.keys).toEqual([committed.key]);
+      expect(result.current.state.loans).toMatchObject([{ id: 'loan-test', status: 'active', ...input }]);
+      expect(result.current.state.events).toEqual([committed.event]);
+      expect(result.current.state.cabinets[0]?.version).toEqual(committed.cabinetVersion);
+
+      await act(async () => {
+        refreshing.reject(new ApiError(0, 'REQUEST_TIMEOUT', 'Request timed out'));
+      });
+      await waitFor(() => expect(result.current.state.online).toBe(false));
+      expect(result.current.state.loans).toMatchObject([{ id: 'loan-test' }]);
+      await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+    });
+
+    it('continues to queue single-admin offline checkouts once with their local loan ID', async () => {
+      const { result } = await renderSession();
+      await act(async () => {
+        await result.current.actions.setOfflineMode({ enabled: true });
+        await result.current.actions.checkOutKey(input);
+      });
+      expect(mockCheckoutKey).not.toHaveBeenCalled();
+      expect(result.current.state.loans).toMatchObject([{
+        id: result.current.state.events[0]?.relatedLoanId,
+        status: 'active',
+        ...input,
+      }]);
+      await expect(loadOfflineOutbox(user.id)).resolves.toMatchObject([{ type: 'checkout', keyId: key.id }]);
+    });
+
+    it('does not overwrite a newer cabinet version when a response arrives late', async () => {
+      const { result } = await renderSession();
+      const writing = deferred<typeof committed>();
+      mockCheckoutKey.mockReturnValueOnce(writing.promise);
+      const operation = result.current.actions.checkOutKey(input);
+      const newer = { ...cabinet, version: committed.cabinetVersion + 1 };
+      mockListCabinets.mockResolvedValue([{ ...summary, cabinet: newer }]);
+      await act(async () => { await result.current.actions.refresh(); });
+      mockSession.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Request timed out'));
+      await act(async () => {
+        writing.resolve(committed);
+        await operation;
+      });
+      expect(result.current.state.cabinets[0]?.version).toEqual(newer.version);
+      expect(result.current.state.keys).toEqual([key]);
+      expect(result.current.state.loans).toEqual([]);
+    });
+
+    it('does not repopulate a signed-out workspace when checkout resolves', async () => {
+      const { result } = await renderSession();
+      const writing = deferred<typeof committed>();
+      mockCheckoutKey.mockReturnValueOnce(writing.promise);
+      const operation = result.current.actions.checkOutKey(input);
+      await act(async () => {
+        await result.current.actions.signOut();
+        writing.resolve(committed);
+        await operation;
+      });
+      expect(result.current.state).toMatchObject({ currentUserId: null, keys: [], loans: [], events: [] });
+      expect(mockSession).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('uses the server loan ID from a confirmed checkout when part of the refresh fails', async () => {
     const { cabinetId, availableKey, borrowedLoan, detail } = mockSharedCabinet();
     const { result } = await renderSession();
@@ -879,7 +1067,7 @@ describe('persisted session recovery', () => {
         checkedOutAt, expectedReturnAt, requestId: 'acknowledged-checkout',
       });
     });
-    expect(result.current.state).toMatchObject({ online: false, offlinePendingCount: 0 });
+    await waitFor(() => expect(result.current.state).toMatchObject({ online: false, offlinePendingCount: 0 }));
     expect(result.current.state.keys).toContainEqual(key);
     expect(result.current.state.loans).toContainEqual(loan);
     expect(result.current.state.events).toContainEqual(event);

@@ -3,6 +3,8 @@ import {
   checkoutKeyRequestSchema,
   entityIdSchema,
   returnKeyRequestSchema,
+  syncLoanRequestSchema,
+  type SyncLoanResult,
   updateKeyRequestSchema,
   writeOptionsSchema,
 } from '@uniclife/shared';
@@ -26,6 +28,7 @@ import {
   type RealtimePublisher,
 } from '../realtime/hub.js';
 import { cabinetParamsSchema, registerKeyOperationResultRoutes } from './operation-results.js';
+import { syncLoan } from './sync-loan.js';
 
 const keyParamsSchema = z.object({ keyId: entityIdSchema });
 
@@ -290,6 +293,22 @@ export async function registerKeyRoutes(
       return response;
     } catch (error) {
       await recordFailure(database, currentUser.id, 'keys.deleted', keyId, error);
+      throw error;
+    }
+  });
+
+  app.post('/keys/:keyId/sync-loan', async (request) => {
+    const { keyId } = keyParamsSchema.parse(request.params);
+    const input = syncLoanRequestSchema.parse(request.body);
+    const { id: actorId } = await requireAuth(request);
+    const database = requireDatabase();
+    try {
+      const { loanId, change } = await database.transaction((transaction) =>
+        syncLoan(transaction, keyId, actorId, input));
+      publishRealtimeChange(app, options.realtime, change);
+      return ok<SyncLoanResult>({ loanId });
+    } catch (error) {
+      await recordFailure(database, actorId, 'keys.sync_loan', keyId, error);
       throw error;
     }
   });

@@ -1,3 +1,4 @@
+import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -127,66 +128,21 @@ function OfflineConnectionActions() {
 }
 
 function OfflineConflictReview() {
-  const { actions, state } = useApp();
+  const { state } = useApp();
   const { t } = useTranslation();
-  const dialog = usePrototypeDialog();
-  const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const unavailable = busy || state.offlineSyncStatus === 'syncing';
-  const canRetry = state.online;
-  const conflictCount = state.offlineConflictCount;
-  const changeCount = state.offlinePendingCount + conflictCount;
-  const title = t('common.syncConflict');
+  const title = t('common.syncConflictCount', { count: state.offlineConflictCount });
   const reviewLabel = t('common.syncResolve');
 
-  const resolve = async (choice: 'retry' | 'discard') => {
-    if (unavailable || (choice === 'retry' && !canRetry)) return;
-    const discard = choice === 'discard';
-    setBusy(true);
-    try {
-      const confirmed = await dialog.present({
-        title: t('common.syncConflictTitle'),
-        description: t(discard ? 'common.syncConflictDescription' : 'common.syncRetryConflictDescription'),
-        confirmLabel: t(discard ? 'common.syncDiscard' : 'common.syncRetryConflict'),
-        cancelLabel: t('common.cancel'),
-        tone: discard ? 'danger' : undefined,
-      });
-      if (!confirmed) return;
-      if (discard) await actions.discardOfflineConflicts();
-      else await actions.retryOfflineConflicts();
-    } catch {
-      await dialog.present({ title, description: t('errors.requestFailed'), confirmLabel: t('common.done') });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
-    <>
-      <View className="rounded-control border border-line bg-surface">
-        <Pressable
-          accessibilityLabel={`${title}, ${reviewLabel}`}
-          accessibilityRole="button"
-          accessibilityState={{ expanded }}
-          className="min-h-11 flex-row items-center gap-2 px-3 py-2 active:opacity-70"
-          onPress={() => setExpanded((current) => !current)}>
-          <AppIcon name="error" size={16} tone="warning" />
-          <AppText className="min-w-0 flex-1" variant="caption" tone="content">{title}</AppText>
-          <AppText className="shrink" variant="caption" tone="brand">{reviewLabel}</AppText>
-          <AppIcon name={expanded ? 'chevronDown' : 'chevronRight'} size={16} tone="muted" />
-        </Pressable>
-        {expanded ? (
-          <View className="gap-1 border-t border-line px-3 pt-2">
-            <AppText variant="caption" tone="content">{t('common.syncChanges', { count: changeCount })}</AppText>
-            <AppText variant="caption" tone="muted">{t('common.syncConflictCount', { count: conflictCount })}</AppText>
-            <View className="flex-row flex-wrap gap-x-3">
-              <InlineButton disabled={unavailable || !canRetry} label={t('common.syncRetryConflict')} onPress={() => void resolve('retry')} />
-              <InlineButton disabled={unavailable} label={t('common.syncUseServer')} onPress={() => void resolve('discard')} />
-            </View>
-          </View>
-        ) : null}
-      </View>
-      {dialog.dialog}
-    </>
+    <Pressable
+      accessibilityLabel={`${title}, ${reviewLabel}`}
+      accessibilityRole="button"
+      className="min-h-11 flex-row items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 active:opacity-70"
+      onPress={() => router.push('/(details)/sync-conflicts' as Href)}>
+      <AppIcon name="error" size={16} tone="warning" />
+      <AppText className="min-w-0 flex-1" variant="caption" tone="content">{title}</AppText>
+      <AppText className="shrink" variant="label" tone="brand">{reviewLabel}</AppText>
+      <AppIcon name="chevronRight" size={16} tone="brand" />
+    </Pressable>
   );
 }

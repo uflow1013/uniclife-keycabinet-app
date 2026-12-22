@@ -21,6 +21,8 @@ import type {
   RegisterRequest,
   ReturnKeyRequest,
   SignInRequest,
+  SyncLoanRequest,
+  SyncLoanResult,
   UpdateKeyRequest,
   UserAccount,
   WriteOptions,
@@ -228,9 +230,9 @@ export const backendApi = {
       '/records/events?limit=200',
       { token },
     ),
-  listKeyReturnEvents: (token: string, cabinetId: string, keyId: string) =>
-    callApi<{ items: CabinetEvent[] }>(
-      `/records/events?cabinetId=${encodeURIComponent(cabinetId)}&keyId=${encodeURIComponent(keyId)}&type=return&limit=1`,
-      { token },
+  syncLoan: (token: string, keyId: string, input: SyncLoanRequest) =>
+    callApi<SyncLoanResult>(
+      `/keys/${encodeURIComponent(keyId)}/sync-loan`,
+      { ...json('POST', input), token },
     ),
 };
