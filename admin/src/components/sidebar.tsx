@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 
 import { BrandMark } from './brand-mark';
@@ -29,19 +29,39 @@ const navigation = [
 
 export function Sidebar({ username }: { username: string }) {
   const pathname = usePathname();
-  const router = useRouter();
+  const [logoutFailed, setLogoutFailed] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   async function logOut() {
     setIsLoggingOut(true);
+    setLogoutFailed(false);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-      router.replace('/login');
-      router.refresh();
-    } finally {
+      const response = await fetch('/api/auth/logout', { method: 'POST', signal: controller.signal });
+      if (!response.ok) throw new Error();
+      window.location.replace('/login');
+    } catch {
+      setLogoutFailed(true);
       setIsLoggingOut(false);
+    } finally {
+      window.clearTimeout(timeout);
     }
   }
+
+  const logoutButton = (
+    <Button
+      aria-label="退出登录"
+      className="size-8 min-w-8"
+      isDisabled={isLoggingOut}
+      isIconOnly
+      onPress={logOut}
+      size="sm"
+      variant="ghost"
+    >
+      <LogOut aria-hidden="true" size={15} />
+    </Button>
+  );
 
   return (
     <aside className="fixed inset-y-0 left-0 z-30 flex w-[238px] flex-col border-r border-zinc-200/80 bg-white/92 px-4 py-5 backdrop-blur-xl max-md:static max-md:w-full max-md:border-b max-md:border-r-0 max-md:px-4 max-md:py-3">
@@ -53,7 +73,9 @@ export function Sidebar({ username }: { username: string }) {
         <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-700">
           安全会话
         </span>
+        {logoutButton}
       </div>
+      {logoutFailed && <p className="p-2 text-xs text-red-700" role="alert">退出失败，请检查网络后重试。</p>}
 
       <nav aria-label="后台主导航" className="mt-9 space-y-1.5 max-md:mt-4 max-md:flex max-md:gap-1 max-md:overflow-x-auto max-md:pb-1">
         {navigation.map((item) => {
@@ -96,17 +118,7 @@ export function Sidebar({ username }: { username: string }) {
             <span className="block truncate text-xs font-medium text-zinc-800">管理员</span>
             <span className="block truncate text-[10px] text-zinc-400">{username}</span>
           </span>
-          <Button
-            aria-label="退出登录"
-            className="size-8 min-w-8"
-            isDisabled={isLoggingOut}
-            isIconOnly
-            onPress={logOut}
-            size="sm"
-            variant="ghost"
-          >
-            <LogOut aria-hidden="true" size={15} />
-          </Button>
+          {logoutButton}
         </div>
       </div>
     </aside>

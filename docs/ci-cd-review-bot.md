@@ -55,7 +55,9 @@ APK、二维码和首次发布步骤见 [`docs/download-qr/README.md`](download-
 
 `render.yaml` 连接 GitHub `main`，`autoDeployTrigger` 设置为 `checksPass`。因此生产后端只在 `main` 的 GitHub 检查全部通过后部署；`dev` 或功能分支的提交不会直接发布。
 
-Render 的 Build Command 仍会构建后端并运行数据库迁移。当前免费 Web Service 不支持 Pre-Deploy Command；升级付费方案后应把迁移移动到 `preDeployCommand`。
+[Admin 部署模板](../deploy/render-admin.yaml) 使用同一 GitHub 仓库、`main` 和 `checksPass`，在 API 所在的 Production 环境独立运行。Admin 只跟踪 `admin/**`、`shared/**`、根目录的 package.json 和 pnpm 工作区文件，以及自身模板。API 保留根模板的路径过滤。直接创建的服务需要在 Render Settings 核对分支、检查门禁及路径过滤，修改仓库中的模板不会自动更新这类服务。
+
+Admin 构建只涉及 shared 和 admin，启动后通过 `/api/health` 检查配置。仅 API 的 Build Command 构建后端并运行数据库迁移。当前免费 Web Service 不支持 Pre-Deploy Command；升级付费方案后应把迁移移动到 `preDeployCommand`。
 
 ## GitLab 备份
 

@@ -85,6 +85,16 @@ Android 直接分发、固定二维码和 EAS Update 的完整操作见
 
 浏览器只访问 Next.js 同源路由，API Base URL 与管理 API Token 都不会进入客户端 bundle。生产部署还应在入口网关增加跨实例登录限流、TLS/HSTS 和可信代理头配置；应用内存限流只作为单实例的基础保护。
 
+## Render 业务管理后台
+
+使用 [独立模板](../../deploy/render-admin.yaml) 在现有 API 的项目及 Production 环境新增一个 Node Web Service。两个服务共用 GitHub 仓库和 `main`，都在 CI 通过后按路径发布。已有同名服务时直接核对其设置，避免重复创建。通过 Dashboard 或 API 创建的服务需手动同步模板中的配置。
+
+1. 在仓库根目录执行模板的 Build Command，只安装 Admin 所需工作区并构建 shared 和 Next.js。启动命令监听 Render 分配的 `PORT`。Admin 不连接数据库，不运行迁移或 seed。
+2. 设 `APP_ENV=pro`，配置 `API_BASE_URL_PRO` 为后端的 HTTPS 根地址。通过 Render Secret 注入 `ADMIN_USERNAME`、原始 bcrypt 哈希 `ADMIN_PASSWORD_HASH`（保留美元符号）、与 API 匹配的 `ADMIN_API_TOKEN_PRO` 和独立生成的 `ADMIN_SESSION_SECRET`。不传开发令牌、数据库连接或明文密码。更换密码或紧急撤销全部会话时同时轮换会话密钥。
+3. 默认使用平台提供的 `RENDER_EXTERNAL_URL` 校验来源。自定义域名时把 `ADMIN_PUBLIC_ORIGIN` 设为实际访问的 HTTPS 源，不带子路径，并统一从该域名访问。未配置可信源时 Render 上的校验失败。
+4. 访问 Admin 服务的 `/login`，使用管理员邮箱、原密码并按顺序点图。未登录访问管理页面应跳转至登录页。公开健康检查 `GET /api/health` 仅检查本服务的配置，成功返回 200 和 `{"status":"ok"}`，失败返回 503 和 `{"status":"unavailable"}`。该检查不会访问后端，请另行确认登录后可读概览。
+5. 当前按单进程运行。重启后需重新获取图案，限流计数重置。多实例前需把题目和计数迁到支持原子消费的共享存储。免费服务闲置后有冷启动时间，并会使用工作区的免费实例时长。登录协议和限制见 [Admin 文档](../../admin/README.md#登录验证)。
+
 ## Render 后端与数据库
 
 根目录的 `render.yaml` 创建以下资源：
@@ -112,7 +122,7 @@ Health Check Path:  /api/v1/health
 5. 确认服务的 Repository Branch 为 `main`，Auto-Deploy 为 **After CI Checks Pass**。
 6. 等待迁移和 API 部署完成，再访问 `https://<service>.onrender.com/api/v1/health`。成功响应必须为 `code: "OK"`。
 7. 将最终 API 地址加上 `/api/v1`，写入 EAS production 环境的 `EXPO_PUBLIC_API_BASE_URL_PRO`，同时设置 `EXPO_PUBLIC_APP_ENV=pro`，然后重新构建移动端。
-8. 本地部署 Admin 时把 `API_BASE_URL_PRO` 指向该 API 根地址（不要附加 `/api/v1`），并确保 Admin 的 `ADMIN_API_TOKEN_PRO` 与 Render 的 `ADMIN_API_TOKEN` 完全一致；管理员登录密钥只放被忽略的本地环境文件。
+8. 按上文部署 Render 业务管理后台。若需本地调试，独立使用被忽略的本地环境文件。
 9. 登录 Admin 的“产品与二维码”，创建生产 SKU、上传图片并下载印刷文件。生产环境不要执行 `db:seed:dev`。
 
 `AUTH_TOKEN_PEPPER` 和 `ADMIN_API_TOKEN` 由 Render 首次创建时生成。`DATABASE_URL` 作为 Render Secret 手动注入，不会同步回仓库。生产数据库不运行开发 seed。

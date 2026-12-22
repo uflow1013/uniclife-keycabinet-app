@@ -40,16 +40,19 @@ export async function GET(
             : {}),
         },
         cache: 'no-store',
+        redirect: 'error',
         signal: AbortSignal.timeout(60_000),
       },
     );
-    if (response.status === 304) return new NextResponse(null, { status: 304 });
+    if (response.status === 304) {
+      return new NextResponse(null, { status: 304, headers: { 'Cache-Control': 'private, no-store' } });
+    }
     if (!response.ok) {
       return NextResponse.json({ message: '产品图片不存在' }, { status: response.status });
     }
     return new NextResponse(await response.arrayBuffer(), {
       headers: {
-        'Cache-Control': response.headers.get('cache-control') ?? 'private, max-age=3600',
+        'Cache-Control': 'private, no-store',
         'Content-Type': 'image/webp',
         ...(response.headers.get('etag') ? { ETag: response.headers.get('etag')! } : {}),
       },

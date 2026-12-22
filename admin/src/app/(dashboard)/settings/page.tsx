@@ -3,6 +3,7 @@ import { CheckCircle2, Code2, Cookie, DatabaseZap, KeyRound, LockKeyhole, Server
 import type { Metadata } from 'next';
 
 import { PageHeader } from '@/components/page-header';
+import { requireAdminPageSession } from '@/lib/admin-api';
 import { getAdminEnvironmentName } from '@/lib/env';
 
 export const metadata: Metadata = { title: '系统设置' };
@@ -11,10 +12,11 @@ const securityItems = [
   { icon: LockKeyhole, title: '密码哈希', detail: '管理员密码使用 bcrypt cost 12 校验，不保存明文。' },
   { icon: Cookie, title: '安全会话', detail: 'HttpOnly、SameSite=Strict；生产环境强制 Secure。' },
   { icon: KeyRound, title: '服务端令牌', detail: '后端管理令牌不会进入浏览器或 NEXT_PUBLIC 变量。' },
-  { icon: ShieldCheck, title: '请求防护', detail: '同源检查、登录限流、安全响应头与内容安全策略。' },
+  { icon: ShieldCheck, title: '请求防护', detail: '一次性图案验证、分级限流、同源检查和内容安全策略。' },
 ];
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  await requireAdminPageSession();
   const environment = getAdminEnvironmentName();
   return (
     <>
@@ -53,7 +55,7 @@ export default function SettingsPage() {
               <div className="flex items-start gap-3">
                 <Code2 aria-hidden="true" className="mt-0.5 text-violet-600" size={18} />
                 <div>
-                  <p className="text-xs font-semibold text-zinc-700">切换命令</p>
+                  <p className="text-xs font-semibold text-zinc-700">本地调试命令</p>
                   <div className="mt-2 space-y-1.5 font-mono text-[11px] text-zinc-500">
                     <p>pnpm dev:admin</p>
                     <p>pnpm pro:admin</p>
