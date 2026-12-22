@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Cabinet, CabinetDetail, CabinetEvent, Key } from '@uniclife/shared';
+import type { Cabinet, CabinetDetail, CabinetEvent, Key, Loan, SyncLoanResult } from '@uniclife/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildServer } from '../src/app/server.js';
 import { requireDatabase } from '../src/db/client.js';
-import { idempotencyRecords } from '../src/db/schema.js';
+import { auditLogs, idempotencyRecords } from '../src/db/schema.js';
 
 const databaseTest = process.env.RUN_DATABASE_TESTS === 'true' ? describe : describe.skip;
 
@@ -78,6 +78,177 @@ databaseTest('offline operation identity', () => {
       requestId,
     }, headers);
   }
+
+  const when = (clock: string) => `2026-12-20T${clock}Z`;
+  const pair = (start: string, end: string) => ({
+    checkout: { borrowerName: 'A', checkedOutAt: when(start), requestId: randomUUID(), expectedVersion: 0 },
+    returned: { returnedAt: when(end), requestId: randomUUID(), expectedVersion: 1 },
+  });
+
+  it('inserts late historical pairs atomically around another member’s loans, including an active loan', async () => {
+    const a = await createAccount();
+    const b = await createAccount();
+    const detail = await createCabinet(a.headers);
+    const cabinetId = detail.cabinet.id;
+    const cabinetPath = `/api/v1/cabinets/${cabinetId}`;
+    const { key } = await addKey(detail, 0, randomUUID(), a.headers);
+    const path = `/api/v1/keys/${key.id}`;
+    const url = `${path}/sync-loan`;
+    const late = pair('09:00:00', '10:00:00');
+    expect((await app.inject({ method: 'POST', url, payload: late })).statusCode).toBe(401);
+    const denied = await app.inject({ method: 'POST', url, headers: b.headers, payload: late });
+    expect(denied.statusCode).toBe(403);
+    const { invitation } = await writeData<{ invitation: { joinQrCode: string } }>(
+      `${cabinetPath}/join-invitations`, {}, a.headers);
+    const { membership } = await writeData<{ membership: { id: string } }>(
+      '/api/v1/cabinets/join', { joinQrCode: invitation.joinQrCode }, b.headers);
+    const other = await writeData<Checkout>(`${path}/checkout`, {
+      borrowerName: 'B', requestId: randomUUID(), checkedOutAt: when('14:00:00'),
+    }, b.headers);
+    const stillBorrowed = await app.inject({
+      method: 'POST', url, headers: a.headers, payload: pair('14:10:00', '14:15:00'),
+    });
+    expect(stillBorrowed.json()).toMatchObject({
+      code: 'LOAN_TIME_OVERLAP',
+      data: { checkedOutAt: when('14:00:00.000'), operatorId: b.userId },
+    });
+    expect(stillBorrowed.json().data).not.toHaveProperty('returnedAt');
+    const early = pair('07:00:00', '08:00:00');
+    const inserted = await Promise.all(Array.from({ length: 4 }, () =>
+      writeData<SyncLoanResult>(url, early, a.headers)));
+    expect(new Set(inserted.map(item => item.loanId)).size).toBe(1);
+    const active = await readData<CabinetDetail>(cabinetPath, a.headers);
+    expect(active.cabinet.version).toBe(other.cabinetVersion + 2);
+    expect(active.activeLoans.map(loan => loan.id)).toEqual([other.event.relatedLoanId]);
+    expect(active.keys[0]).toEqual(other.key);
+
+    const closed = await writeData<Checkout>(`${path}/return`, {
+      requestId: randomUUID(), loanId: other.event.relatedLoanId, returnedAt: when('15:00:00'),
+    }, b.headers);
+    const { loanId } = await writeData<SyncLoanResult>(url, late, a.headers);
+    const latest = await readData<CabinetDetail>(cabinetPath, a.headers);
+    expect(latest.cabinet.version).toBe(closed.cabinetVersion + 2);
+    expect(latest.keys[0]).toEqual(closed.key);
+    expect(latest.activeLoans).toHaveLength(0);
+    const loans = await readData<{ items: Loan[] }>(`/api/v1/records/loans?cabinetId=${cabinetId}`, a.headers);
+    expect(loans.items.map(loan => loan.id)).toEqual([other.event.relatedLoanId, loanId, inserted[0]?.loanId]);
+    expect(loans.items[1]).toMatchObject({
+      borrowerName: 'A', checkedOutAt: when('09:00:00.000'), returnedAt: when('10:00:00.000'),
+      status: 'returned', operatorId: a.userId, returnOperatorId: a.userId,
+    });
+    const events = await readData<{ items: CabinetEvent[] }>(
+      `/api/v1/records/events?cabinetId=${cabinetId}&keyId=${key.id}`, a.headers);
+    expect(events.items.filter(item => item.relatedLoanId === loanId)).toMatchObject([
+      { type: 'return', occurredAt: when('10:00:00.000'), actorId: a.userId },
+      { type: 'checkout', occurredAt: when('09:00:00.000'), actorId: a.userId },
+    ]);
+
+    // Original request receipts are still usable by old queue recovery paths.
+    expect(await readData(`${cabinetPath}/loans/checkout-result?requestId=${late.checkout.requestId}`, a.headers))
+      .toEqual({ keyId: key.id, loanId });
+    const checkoutReplay = await writeData<Checkout>(`${path}/checkout`, late.checkout, a.headers);
+    const returnReplay = await writeData<Checkout>(`${path}/return`, { ...late.returned, loanId }, a.headers);
+    expect(checkoutReplay.event.id).toBe(loans.items[1]?.checkoutEventId);
+    expect(returnReplay.event.id).toBe(loans.items[1]?.returnEventId);
+    const adjacent = pair('10:00:00', '14:00:00');
+    await writeData(url, adjacent, b.headers);
+    const contested = await Promise.all([a, b].map(user => app.inject({
+      method: 'POST', url, headers: user.headers, payload: pair('04:00:00', '05:00:00'),
+    })));
+    expect(contested.map(result => result.json().code).sort()).toEqual(['LOAN_TIME_OVERLAP', 'OK']);
+    const removed = await app.inject({
+      method: 'DELETE', url: `${cabinetPath}/members/${membership.id}`, headers: a.headers,
+    });
+    expect(removed.statusCode).toBe(200);
+    const revoked = await app.inject({ method: 'POST', url, headers: b.headers, payload: adjacent });
+    expect(revoked.statusCode).toBe(403);
+  });
+
+  it('checks the entire history and rolls back conflicting pairs until a valid correction', async () => {
+    const { headers, userId } = await createAccount();
+    const detail = await createCabinet(headers);
+    const { key, cabinetVersion } = await addKey(detail, 0, randomUUID(), headers);
+    const url = `/api/v1/keys/${key.id}/sync-loan`;
+    const base = pair('09:00:00', '10:00:00');
+    await writeData(url, base, headers);
+    await writeData(url, pair('13:00:00', '14:00:00'), headers);
+    const overlap = pair('09:59:59.999', '11:00:00');
+    for (const payload of [
+      overlap, pair('07:30:00', '12:00:00'), pair('09:30:00', '09:30:00'),
+      { checkout: overlap.checkout },
+    ]) {
+      const conflict = await app.inject({ method: 'POST', url, headers, payload });
+      expect(conflict.statusCode).toBe(409);
+      expect(conflict.json()).toMatchObject({
+        code: 'LOAN_TIME_OVERLAP',
+        data: { checkedOutAt: when('09:00:00.000'), returnedAt: when('10:00:00.000'), operatorId: userId },
+      });
+    }
+    const invalid = await app.inject({ method: 'POST', url, headers, payload: pair('12:00:00', '11:00:00') });
+    expect(invalid.json().code).toBe('LOAN_TIME_INVALID');
+    const expected = await app.inject({
+      method: 'POST', url, headers, payload: {
+        checkout: { ...overlap.checkout, expectedReturnAt: when('09:00:00') },
+      },
+    });
+    expect(expected.json().code).toBe('EXPECTED_RETURN_INVALID');
+    const cabinetPath = `/api/v1/cabinets/${detail.cabinet.id}`;
+    expect((await readData<CabinetDetail>(cabinetPath, headers)).cabinet.version).toBe(cabinetVersion + 4);
+    const correction = {
+      originalCheckedOutAt: overlap.checkout.checkedOutAt,
+      originalReturnedAt: overlap.returned.returnedAt,
+      reason: 'Confirmed actual time with test@example.com',
+    };
+    const corrected = {
+      ...overlap,
+      checkout: { ...overlap.checkout, checkedOutAt: when('10:00:00') },
+      correction,
+    };
+    const { loanId } = await writeData<SyncLoanResult>(url, corrected, headers);
+    expect(await writeData(url, corrected, headers)).toEqual({ loanId });
+    const logs = await requireDatabase().select().from(auditLogs).where(eq(auditLogs.targetId, key.id));
+    expect(logs.some(entry => entry.reasonCode === 'LOAN_TIME_OVERLAP')).toBe(true);
+    const saved = logs.filter(log => log.metadata.loanId === loanId);
+    expect(saved).toHaveLength(2);
+    expect(saved[0]?.metadata).toMatchObject({
+      correctionReason: 'Confirmed actual time with [redacted]', originalCheckedOutAt: correction.originalCheckedOutAt,
+    });
+    const reused = await app.inject({
+      method: 'POST', url, headers, payload: { checkout: base.checkout, returned: corrected.returned },
+    });
+    expect(reused.json().code).toBe('REQUEST_ID_CONFLICT');
+    const open = await writeData<SyncLoanResult>(url, { checkout: pair('14:00:00', '15:00:00').checkout }, headers);
+    const readback = await readData<CabinetDetail>(cabinetPath, headers);
+    expect(readback.cabinet.version).toBe(cabinetVersion + 7);
+    expect(readback.activeLoans.map(loan => loan.id)).toEqual([open.loanId]);
+  });
+
+  it('recovers an already accepted checkout, then safely ignores its delayed return during a newer loan', async () => {
+    const { headers } = await createAccount();
+    const detail = await createCabinet(headers);
+    const { key } = await addKey(detail, 0, randomUUID(), headers);
+    const path = `/api/v1/keys/${key.id}`;
+    const url = `${path}/sync-loan`;
+    const payload = pair('09:00:00', '10:00:00');
+    const original = await writeData<Checkout>(`${path}/checkout`, {
+      ...payload.checkout, expectedVersion: undefined,
+    }, headers);
+    const loanId = original.event.relatedLoanId;
+    const badReplay = await app.inject({
+      method: 'POST', url, headers, payload: { ...payload, checkout: { ...payload.checkout, borrowerName: 'Other' } },
+    });
+    expect(badReplay.json().code).toBe('REQUEST_ID_CONFLICT');
+    expect(await writeData(url, payload, headers)).toEqual({ loanId });
+    const active = await checkout(key, randomUUID(), headers);
+    expect(active.cabinetVersion).toBe(original.cabinetVersion + 2);
+    expect(await writeData(url, payload, headers)).toEqual({ loanId });
+    expect(await writeData(url, {
+      ...payload, returned: { ...payload.returned, requestId: randomUUID() },
+    }, headers)).toEqual({ loanId });
+    const synced = await readData<CabinetDetail>(`/api/v1/cabinets/${detail.cabinet.id}`, headers);
+    expect(synced.cabinet.version).toBe(active.cabinetVersion);
+    expect(synced.activeLoans.map(loan => loan.id)).toEqual([active.event.relatedLoanId]);
+  });
 
   it('recovers only the original actor’s matching key and loan, including retained expired records', async () => {
     const owner = await createAccount();
