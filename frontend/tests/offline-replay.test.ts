@@ -2,6 +2,7 @@ import type { CabinetEvent, Key } from '@uniclife/shared';
 
 import { ApiError } from '../src/api/client';
 import type { OfflineOperation } from '../src/api/offline-storage';
+import { conflictRoots, resolveConflict } from '../src/app-state/offline-conflicts';
 import { replayOfflineOperations } from '../src/app-state/offline-replay';
 
 jest.mock('@/api/config', () => ({
@@ -115,11 +116,7 @@ function setup() {
       cabinetVersion: 8,
     }),
     deleteKey: jest.fn().mockResolvedValue({ deleted: true, cabinetVersion: 9 }),
-    checkoutKey: jest.fn().mockResolvedValue({
-      key: { ...serverKey, status: 'borrowed' },
-      event: checkoutEvent,
-      cabinetVersion: 6,
-    }),
+    syncLoan: jest.fn().mockResolvedValue({ loanId: serverLoanId }),
     returnKey: jest.fn().mockResolvedValue({
       key: serverKey,
       event: { ...checkoutEvent, id: 'event-server-return', type: 'return' },
@@ -141,11 +138,12 @@ function setup() {
     deleteCabinet: jest.fn(),
     getKeyCreationResult: jest.fn().mockResolvedValue({ keyId: serverKeyId }),
     getCheckoutResult: jest.fn().mockResolvedValue({ loanId: serverLoanId, keyId: serverKeyId }),
+    getCabinet: jest.fn().mockResolvedValue({ cabinet: { id: cabinetId, version: 10 }, keys: [serverKey] }),
   } satisfies jest.Mocked<ReplayOptions['api']>;
   const persist = jest.fn<Promise<void>, [OfflineOperation[]]>().mockResolvedValue();
   const replay = (
     operations: OfflineOperation[],
-    options: Pick<ReplayOptions, 'legacyReturnLoanIds' | 'retryConflicts'> = {},
+    options: Pick<ReplayOptions, 'legacyReturnLoanIds' | 'shouldContinue' | 'onlyId'> = {},
   ) => replayOfflineOperations({ ...options, operations, api, token, persist });
 
   return { api, persist, replay };
@@ -164,11 +162,11 @@ describe('offline synchronization replay', () => {
 
     expect(result).toEqual({ operations: [], retryPending: false, hadProgress: true });
     expect(api.addKey).toHaveBeenCalledWith(token, cabinetId, add.input);
-    expect(api.checkoutKey).toHaveBeenCalledWith(token, serverKeyId, checkout.input);
-    expect(api.returnKey).toHaveBeenCalledWith(token, serverKeyId, {
-      ...returned.input,
-      loanId: serverLoanId,
+    expect(api.syncLoan).toHaveBeenCalledWith(token, serverKeyId, {
+      checkout: checkout.input,
+      returned: { requestId: returned.id, returnedAt: returned.input.returnedAt },
     });
+    expect(api.returnKey).not.toHaveBeenCalled();
     expect(api.updateKey).toHaveBeenCalledWith(token, serverKeyId, update.input);
     expect(api.deleteKey).toHaveBeenCalledWith(token, serverKeyId, remove.input);
     expect(api.getKeyCreationResult).not.toHaveBeenCalled();
@@ -180,7 +178,6 @@ describe('offline synchronization replay', () => {
       { ...remove, keyId: serverKeyId },
     ]);
     expect(persist).toHaveBeenNthCalledWith(2, [
-      { ...returned, keyId: serverKeyId, input: { ...returned.input, loanId: serverLoanId } },
       { ...update, keyId: serverKeyId },
       { ...remove, keyId: serverKeyId },
     ]);
@@ -189,7 +186,7 @@ describe('offline synchronization replay', () => {
   it('resumes from the persisted key remap after the next request times out', async () => {
     const { api, persist, replay } = setup();
     const checkout = checkoutKey();
-    api.checkoutKey.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Timed out'));
+    api.syncLoan.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Timed out'));
 
     const interrupted = await replay([addKey(), checkout]);
 
@@ -203,7 +200,7 @@ describe('offline synchronization replay', () => {
 
     expect(restarted.operations).toEqual([]);
     expect(api.addKey).toHaveBeenCalledTimes(1);
-    expect(api.checkoutKey).toHaveBeenNthCalledWith(2, token, serverKeyId, checkout.input);
+    expect(api.syncLoan).toHaveBeenNthCalledWith(2, token, serverKeyId, { checkout: checkout.input });
   });
 
   it('stops before using a remap that could not be persisted', async () => {
@@ -212,7 +209,7 @@ describe('offline synchronization replay', () => {
     persist.mockRejectedValueOnce(storageError);
 
     await expect(replay([addKey(), checkoutKey()])).rejects.toBe(storageError);
-    expect(api.checkoutKey).not.toHaveBeenCalled();
+    expect(api.syncLoan).not.toHaveBeenCalled();
   });
 
   it('recovers a previously conflicted local key through the original creation request', async () => {
@@ -262,6 +259,161 @@ describe('offline synchronization replay', () => {
     expect(result.operations).toEqual([]);
   });
 
+  it('rechecks old availability conflicts as a single complete interval, retaining the original times', async () => {
+    const { api, persist, replay } = setup();
+    const checkout = { ...checkoutKey(serverKeyId), status: 'conflict' as const, conflictCode: 'KEY_NOT_AVAILABLE' };
+    const returned = returnKey(serverKeyId, localLoanId);
+    delete checkout.input.checkedOutAt;
+    const result = await replay([checkout, returned]);
+    expect(result.operations).toEqual([]);
+    expect(api.syncLoan).toHaveBeenCalledWith(token, serverKeyId, {
+      checkout: { ...checkout.input, checkedOutAt: checkout.createdAt },
+      returned: { requestId: returned.id, returnedAt: returned.input.returnedAt },
+    });
+    expect(persist.mock.calls).toEqual([[[]]]);
+    expect(api.returnKey).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pair together while another key in the same cabinet and a different cabinet sync', async () => {
+    const { api, replay } = setup();
+    const overlap = { checkedOutAt: createdAt, operatorId: 'another-user' };
+    const checkout = checkoutKey(serverKeyId);
+    const returned = returnKey(serverKeyId, localLoanId);
+    const other = updateKey('independent-key');
+    const rename = renameCabinet('request-offline-rename-other', otherCabinetId);
+    api.syncLoan.mockRejectedValueOnce(new ApiError(409, 'LOAN_TIME_OVERLAP', 'Overlap', overlap));
+    const { operations } = await replay([checkout, other, returned, rename]);
+    expect(operations).toEqual([
+      { ...checkout, status: 'conflict', conflictCode: 'LOAN_TIME_OVERLAP', overlap }, returned,
+    ]);
+    expect(api.returnKey).not.toHaveBeenCalled();
+    expect(api.updateKey).toHaveBeenCalledTimes(1);
+    expect(api.renameCabinet).toHaveBeenCalledTimes(1);
+    await replay(operations);
+    expect(api.syncLoan).toHaveBeenCalledTimes(1);
+    expect(resolveConflict(operations, checkout.id, { type: 'discard', expectedDependentCount: 0 })).toBeNull();
+    expect(resolveConflict(operations, checkout.id, { type: 'discard', expectedDependentCount: 1 })).toEqual([]);
+    const corrected = resolveConflict(operations, checkout.id, {
+      type: 'correct', checkedOutAt: '2026-12-14T07:00:00.000Z', returnedAt: createdAt, reason: 'Verified',
+    })!;
+    expect((await replay(corrected)).operations).toEqual([]);
+    expect(api.syncLoan).toHaveBeenLastCalledWith(token, serverKeyId, {
+      checkout: { ...checkout.input, checkedOutAt: '2026-12-14T07:00:00.000Z' },
+      returned: { requestId: returned.id, returnedAt: createdAt },
+      correction: { originalCheckedOutAt: createdAt, originalReturnedAt: returned.input.returnedAt, reason: 'Verified' },
+    });
+  });
+
+  it('uses explicit identity for each of several nonadjacent local loans', async () => {
+    const { api, replay } = setup();
+    const a = checkoutKey(serverKeyId);
+    const secondId = 'request-other-checkout';
+    const b = { ...a, id: secondId, input: { ...a.input, requestId: secondId, checkedOutAt: '2026-12-14T08:00:00.000Z' } };
+    const earlierReturn = returnKey(serverKeyId, localLoanId);
+    const laterReturn = { ...returnKey(serverKeyId, 'local-loan-' + secondId), id: 'request-other-return' };
+    laterReturn.input.requestId = laterReturn.id;
+    laterReturn.input.returnedAt = '2026-12-14T09:00:00.000Z';
+    const result = await replay([a, updateKey('other-key'), earlierReturn, b, laterReturn]);
+    expect(result.operations).toEqual([]);
+    expect(api.syncLoan.mock.calls.map(call => call[2].returned.requestId)).toEqual([earlierReturn.id, laterReturn.id]);
+  });
+
+  it('only discards the selected addition and operations that reference its temporary key', () => {
+    const addition = { ...addKey(), status: 'conflict' as const, conflictCode: 'SLOT_OCCUPIED' };
+    const other = { ...updateKey(serverKeyId), status: 'conflict' as const };
+    const queue = [addition, { ...checkoutKey(), status: 'conflict' as const }, returnKey(localKeyId, localLoanId), other];
+    expect(conflictRoots(queue)).toEqual([addition, other]);
+    expect(resolveConflict(queue, addition.id, { type: 'discard', expectedDependentCount: 2 })).toEqual([other]);
+  });
+
+  it('keeps an independent later loan of the same key moving while a previous interval is disputed', async () => {
+    const { api, replay } = setup();
+    const a = checkoutKey(serverKeyId);
+    const disputed = [a, returnKey(serverKeyId, localLoanId)];
+    const later = { ...a, id: 'independent-checkout', input: {
+      ...a.input, requestId: 'independent-checkout', checkedOutAt: '2026-12-14T12:00:00.000Z',
+    } };
+    api.syncLoan.mockRejectedValueOnce(new ApiError(409, 'LOAN_TIME_OVERLAP', 'Overlap'));
+    const { operations } = await replay([...disputed, later]);
+    expect(api.syncLoan).toHaveBeenCalledTimes(2);
+    expect(operations).toEqual([{ ...a, status: 'conflict', conflictCode: 'LOAN_TIME_OVERLAP' }, disputed[1]]);
+    expect(api.returnKey).not.toHaveBeenCalled();
+  });
+
+  it('moves an occupied-slot addition to a free slot, remapping its dependent loan in the same save', async () => {
+    const { api, persist, replay } = setup();
+    const addition = { ...addKey(), status: 'conflict' as const, conflictCode: 'SLOT_OCCUPIED' };
+    const checkout = checkoutKey();
+    const queue = [addition, checkout];
+    const free = { id: 'empty-slot', cabinetId, keyId: null, position: 2 };
+    const state = { cabinets: [], keys: [], slots: [free] };
+    expect(resolveConflict(queue, addition.id, { type: 'move', slotId }, state)).toBeNull();
+    const moved = resolveConflict(queue, addition.id, { type: 'move', slotId: free.id }, state)!;
+    await replay(moved, { onlyId: addition.id });
+    expect(api.addKey).toHaveBeenCalledWith(token, cabinetId, { ...addition.input, slotId: free.id });
+    expect(api.syncLoan).not.toHaveBeenCalled();
+    expect(persist).toHaveBeenCalledWith([{ ...checkout, keyId: serverKeyId }]);
+  });
+
+  it('checks the version the user saw before keeping an edit and leaves other fields alone', () => {
+    const target = {
+      ...updateKey(serverKeyId), status: 'conflict' as const, conflictCode: 'EDIT_CONFLICT',
+      baseFields: { name: 'Base', note: 'Old note' },
+    };
+    target.input.name = 'Base';
+    const state = {
+      cabinets: [{ id: cabinetId, name: 'Shared', version: 12 }],
+      keys: [{ ...serverKey, note: 'New remote note' }], slots: [],
+    };
+    expect(resolveConflict([target], target.id, { type: 'keep', expectedVersion: 11 }, state)).toBeNull();
+    const resolved = resolveConflict([target], target.id, { type: 'keep', expectedVersion: 12 }, state)!;
+    expect(resolved[0].input).toEqual({ requestId: target.id, note: 'Top drawer', expectedVersion: 12 });
+  });
+
+  it('keeps both operations during an API rollout or timeout and does not issue a standalone return', async () => {
+    const { api, replay } = setup();
+    const queued = [checkoutKey(serverKeyId), returnKey(serverKeyId, localLoanId)];
+    for (const failure of [new ApiError(404, 'REQUEST_FAILED', 'No route'), new ApiError(0, 'REQUEST_TIMEOUT', 'Timeout')]) {
+      api.syncLoan.mockRejectedValueOnce(failure);
+      await expect(replay(queued)).resolves.toMatchObject({ operations: queued, retryPending: true });
+    }
+    expect(api.returnKey).not.toHaveBeenCalled();
+  });
+
+  it('preserves a remote rename when only the note was edited locally', async () => {
+    const { api, replay } = setup();
+    const edit = { ...updateKey(serverKeyId), baseFields: { name: 'Original', note: '' } };
+    edit.input.name = 'Original';
+    api.updateKey.mockRejectedValueOnce(new ApiError(409, 'VERSION_CONFLICT', 'Changed', { actualVersion: 9 }));
+    expect((await replay([edit])).operations).toEqual([]);
+    expect(api.updateKey).toHaveBeenLastCalledWith(token, serverKeyId, {
+      requestId: edit.id, expectedVersion: 10, note: 'Top drawer',
+    });
+  });
+
+  it('checks field values even if a projected version matches the server after an unrelated write', async () => {
+    const { api, replay } = setup();
+    for (const change of [updateKey(serverKeyId), deleteKey(serverKeyId)]) {
+      if (change.type === 'update_key') change.input.name = 'Mine';
+      const method = change.type === 'update_key' ? api.updateKey : api.deleteKey;
+      api.getCabinet.mockResolvedValueOnce({ cabinet: { id: cabinetId, version: change.baseCabinetVersion }, keys: [serverKey] });
+      const result = await replay([{ ...change, baseFields: { name: 'Original', note: '' } }]);
+      expect(result.operations[0]).toMatchObject({ conflictCode: 'EDIT_CONFLICT' });
+      expect(method).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps the conflict when the field changes again after confirmation and before saving', async () => {
+    const { api, replay } = setup();
+    const change = { ...updateKey(serverKeyId), baseFields: { name: serverKey.name, note: '' } };
+    api.getCabinet.mockResolvedValueOnce({ cabinet: { id: cabinetId, version: 10 }, keys: [serverKey] })
+      .mockResolvedValueOnce({ cabinet: { id: cabinetId, version: 11 }, keys: [{ ...serverKey, note: 'New remote note' }] });
+    api.updateKey.mockRejectedValueOnce(new ApiError(409, 'VERSION_CONFLICT', 'Changed', { actualVersion: 11 }));
+    const result = await replay([change]);
+    expect(result.operations[0]).toMatchObject({ conflictCode: 'EDIT_CONFLICT' });
+    expect(api.updateKey).toHaveBeenCalledTimes(1);
+  });
+
   it('recovers the expected loan for an older return through its persisted checkout identity', async () => {
     const { api, replay } = setup();
     const operation = returnKey(serverKeyId);
@@ -280,7 +432,7 @@ describe('offline synchronization replay', () => {
     const { api, replay } = setup();
     const operation = returnKey(serverKeyId);
 
-    const result = await replay([operation], { retryConflicts: true });
+    const result = await replay([operation]);
 
     expect(api.returnKey).not.toHaveBeenCalled();
     expect(result.operations).toEqual([expect.objectContaining({
@@ -308,7 +460,7 @@ describe('offline synchronization replay', () => {
     const blocked = checkoutKey(serverKeyId);
     const dependent = updateKey(serverKeyId);
     const independent = renameCabinet('request-offline-rename-independent', otherCabinetId);
-    api.checkoutKey.mockRejectedValueOnce(new ApiError(409, 'KEY_NOT_AVAILABLE', 'Already borrowed'));
+    api.syncLoan.mockRejectedValueOnce(new ApiError(409, 'KEY_NOT_AVAILABLE', 'Already borrowed'));
 
     const result = await replay([blocked, dependent, independent]);
 
@@ -333,7 +485,7 @@ describe('offline synchronization replay', () => {
       renameCabinet('request-offline-rename-later', otherCabinetId),
     ];
     const retryError = new ApiError(status, code, 'Retry later');
-    api.checkoutKey.mockRejectedValueOnce(retryError);
+    api.syncLoan.mockRejectedValueOnce(retryError);
 
     await expect(replay(operations)).resolves.toEqual({
       operations,

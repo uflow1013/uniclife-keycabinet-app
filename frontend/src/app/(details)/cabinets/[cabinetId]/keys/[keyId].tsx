@@ -50,6 +50,7 @@ export default function KeyDetailRoute() {
 
   const statusTone = key.status === 'available' ? 'green' : key.status === 'overdue' ? 'red' : 'orange';
   const offlineActionsBlocked = app.isOffline && !app.offlineWritableCabinetIds.includes(cabinetId);
+  const offlineReturnBlocked = app.isOffline && !app.offlineKeyWorkCabinetIds.includes(cabinetId);
   const dirty = name.trim() !== key.name || note.trim() !== key.note;
 
   const update = async () => {
@@ -107,7 +108,7 @@ export default function KeyDetailRoute() {
   };
 
   const deleteKey = async () => {
-    if (key.activeLoan) {
+    if (key.status !== 'available') {
       await confirmation.present({
         title: t(trKey('key.deleteBlockedTitle')),
         description: t(trKey('key.deleteBlockedDescription')),
@@ -145,9 +146,9 @@ export default function KeyDetailRoute() {
     }
   };
 
-  const primaryAction = key.status === 'available' ? null : (
-    <ActionButton disabled={busy || offlineActionsBlocked} icon="return" label={t(trKey('loan.returnAction'))} onPress={() => void returnKey()} />
-  );
+  const primaryAction = key.activeLoan ? (
+    <ActionButton disabled={busy || offlineReturnBlocked} icon="return" label={t(trKey('loan.returnAction'))} onPress={() => void returnKey()} />
+  ) : null;
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
@@ -179,7 +180,7 @@ export default function KeyDetailRoute() {
 
           <SectionCard>
             <SectionTitle title={t(trKey('key.detailsTitle'))} />
-            {key.activeLoan ? (
+            {key.status !== 'available' ? (
               <>
                 <DetailRow label={t(trKey('key.nameLabel'))} value={key.name} />
                 <DetailRow label={t(trKey('key.noteLabel'))} value={key.note.trim() || t(trKey('loan.notProvided'))} />
@@ -189,7 +190,7 @@ export default function KeyDetailRoute() {
                 <FormField label={t(trKey('key.nameLabel'))} onChangeText={setName} placeholder={t(trKey('key.namePlaceholder'))} value={name} />
                 <FormField label={t(trKey('key.noteLabel'))} multiline onChangeText={setNote} placeholder={t(trKey('key.notePlaceholder'))} value={note} />
                 {offlineActionsBlocked ? (
-                  <AppText variant="caption" tone="muted">{t('common.offlineSharedReadOnly')}</AppText>
+                  <AppText variant="caption" tone="muted">{t('cabinet.offlineDescription')}</AppText>
                 ) : null}
                 <ActionButton disabled={!dirty || busy || offlineActionsBlocked} icon="settings" label={busy ? t(trKey('key.saving')) : t(trKey('key.saveChanges'))} onPress={() => void update()} tone="neutral" />
                 <ActionButton
@@ -209,7 +210,7 @@ export default function KeyDetailRoute() {
       {primaryAction ? (
         <View className="border-t border-line bg-background">
           <View className="mx-auto w-full max-w-content gap-2 px-screen py-3">
-            {key.activeLoan && offlineActionsBlocked ? (
+            {key.activeLoan && offlineReturnBlocked ? (
               <AppText variant="caption" tone="muted">{t('common.offlineSharedReadOnly')}</AppText>
             ) : null}
             {primaryAction}

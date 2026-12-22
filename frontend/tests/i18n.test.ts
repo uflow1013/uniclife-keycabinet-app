@@ -1,6 +1,8 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { I18n } from 'i18n-js';
 
-import { formatLocalizedDateTime, supportedLocales, resolveLocale } from '../src/i18n';
+import { formatLocalizedDateTime, I18nProvider, resolveLocale, supportedLocales, useTranslation } from '../src/i18n';
 import { de } from '../src/i18n/translations/de';
 import { en } from '../src/i18n/translations/en';
 import { enGB } from '../src/i18n/translations/en-gb';
@@ -16,6 +18,10 @@ import { zhTW } from '../src/i18n/translations/zh-tw';
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageTag: 'en-US', languageCode: 'en' }],
+  useLocales: () => [{ languageTag: 'en-US', languageCode: 'en' }],
+}));
 
 const catalog = {
   'en-US': en,
@@ -46,6 +52,8 @@ function leafEntries(value: unknown, prefix = ''): [string, string][] {
     return typeof child === 'string' ? [[path, child] as [string, string]] : leafEntries(child, path);
   });
 }
+
+const localeStorageKey = 'uniclife.locale.preference.v1';
 
 describe('eleven-region localisation', () => {
   it('keeps the exact supported locale list and a complete key set for every locale', () => {
@@ -107,6 +115,60 @@ describe('eleven-region localisation', () => {
       expect(new Intl.NumberFormat(locale).format(12345.6)).toBeTruthy();
       expect(new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date('2026-07-21T08:00:00Z'))).toBeTruthy();
     }
+  });
+
+  it('localises the Home overview and offline controls across the European catalogs', () => {
+    const i18n = new I18n(catalog);
+    const keys = [
+      'home.activeLoansTitle', 'home.borrowedCountLabel', 'home.overdueCountLabel', 'home.returnBorrowedKey',
+      'home.cabinetsTitle', 'home.addCabinet', 'common.cabinetMeta', 'common.cachedData', 'common.syncRetry',
+      'common.offlineUseAction', 'common.offlineUseActive', 'common.offlineUseSwitch',
+    ];
+    const interpolation = { count: 1, slots: 60, overdue: 0 };
+    for (const locale of ['de-DE', 'fr-FR', 'es-ES', 'it-IT', 'pt-PT', 'nl-NL', 'pl-PL']) {
+      for (const key of keys) {
+        expect(i18n.t(key, { ...interpolation, locale })).not.toBe(i18n.t(key, { ...interpolation, locale: 'en-US' }));
+      }
+    }
+  });
+
+  it('preserves the interpolation names in translated messages', () => {
+    const variables = (label: string) => [...new Set(label.match(/%\{[^}]+\}/g))].sort();
+    const expected = new Map(leafEntries(en).map(([key, label]) => [key, variables(label)]));
+    for (const locale of supportedLocales) {
+      for (const [key, label] of leafEntries(catalog[locale])) {
+        expect({ locale, key, variables: variables(label) }).toEqual({ locale, key, variables: expected.get(key) });
+      }
+    }
+  });
+
+  it('switches the live language and restores the choice on remount with an English device', async () => {
+    await AsyncStorage.setItem(localeStorageKey, 'de-DE');
+    const screen = await renderHook(useTranslation, { wrapper: I18nProvider });
+    await waitFor(() => expect(screen.result.current.locale).toBe('de-DE'));
+    expect(screen.result.current.t('home.cabinetsTitle')).toBe(de.home.cabinetsTitle);
+
+    await act(async () => screen.result.current.setLocalePreference('fr-FR'));
+    expect(screen.result.current.t('home.cabinetsTitle')).toBe(fr.home.cabinetsTitle);
+    await screen.unmount();
+
+    const reopened = await renderHook(useTranslation, { wrapper: I18nProvider });
+    await waitFor(() => expect(reopened.result.current.locale).toBe('fr-FR'));
+    expect(reopened.result.current.t('common.cachedData')).toBe(fr.common.cachedData);
+  });
+
+  it('keeps a new manual choice when an older language preference finishes loading', async () => {
+    let finishStorageRead: (stored: string) => void = () => undefined;
+    jest.mocked(AsyncStorage.getItem).mockReturnValueOnce(new Promise((resolve) => {
+      finishStorageRead = resolve;
+    }));
+    const screen = await renderHook(useTranslation, { wrapper: I18nProvider });
+
+    await act(async () => screen.result.current.setLocalePreference('de-DE'));
+    await act(async () => finishStorageRead('en-US'));
+
+    expect(screen.result.current.locale).toBe('de-DE');
+    expect(await AsyncStorage.getItem(localeStorageKey)).toBe('de-DE');
   });
 
   it('provides long German and Polish labels without missing-key placeholders', () => {

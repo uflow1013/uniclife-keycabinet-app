@@ -29,6 +29,19 @@ databaseTest('backend API workflow', () => {
     expect(Date.parse(registerBody.data.user.lastLoginAt)).not.toBeNaN();
     const token = registerBody.data.session.token as string;
     const authorization = { authorization: `Bearer ${token}` };
+    expect(Date.parse(registerBody.data.session.expiresAt)).not.toBeNaN();
+
+    const sessionResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/session',
+      headers: authorization,
+    });
+    expect(sessionResponse.statusCode).toBe(200);
+    expect(sessionResponse.json()).toMatchObject({
+      code: 'OK',
+      message: expect.any(String),
+      data: { user: { id: registerBody.data.user.id, email } },
+    });
 
     const guideResponse = await app.inject({
       method: 'PATCH',
@@ -48,7 +61,14 @@ databaseTest('backend API workflow', () => {
       payload: { email, password: 'password-123' },
     });
     expect(signInResponse.statusCode).toBe(200);
-    expect(signInResponse.json().data.user).toMatchObject({ loginCount: 2 });
+    expect(signInResponse.json()).toMatchObject({
+      code: 'OK',
+      message: expect.any(String),
+      data: {
+        user: { id: registerBody.data.user.id, loginCount: 2 },
+        session: { token: expect.any(String), expiresAt: expect.any(String) },
+      },
+    });
 
     const bindResponse = await app.inject({
       method: 'POST',
@@ -127,7 +147,18 @@ databaseTest('backend API workflow', () => {
       },
     });
     expect(returnResponse.statusCode).toBe(200);
-    expect(returnResponse.json().data.key.status).toBe('available');
+    expect(returnResponse.json()).toMatchObject({
+      code: 'OK',
+      message: expect.any(String),
+      data: {
+        key: { id: key.id, status: 'available' },
+        event: {
+          type: 'return',
+          relatedLoanId: checkoutResponse.json().data.event.relatedLoanId,
+        },
+        cabinetVersion: 4,
+      },
+    });
 
     const secondCheckoutResponse = await app.inject({
       method: 'POST',
@@ -140,6 +171,25 @@ databaseTest('backend API workflow', () => {
       },
     });
     expect(secondCheckoutResponse.statusCode).toBe(200);
+
+    const legacyReturnReplay = await app.inject({
+      method: 'POST',
+      url: `/api/v1/keys/${key.id}/return`,
+      headers: authorization,
+      payload: { expectedVersion: 3, requestId: 'return-request-0001' },
+    });
+    expect(legacyReturnReplay.statusCode).toBe(200);
+    expect(legacyReturnReplay.json()).toEqual(returnResponse.json());
+
+    const detailAfterReplay = await app.inject({
+      method: 'GET',
+      url: `/api/v1/cabinets/${cabinet.id}`,
+      headers: authorization,
+    });
+    expect(detailAfterReplay.statusCode).toBe(200);
+    expect(detailAfterReplay.json().data.activeLoans).toMatchObject([
+      { id: secondCheckoutResponse.json().data.event.relatedLoanId },
+    ]);
 
     const bulkDeleteResponse = await app.inject({
       method: 'DELETE',

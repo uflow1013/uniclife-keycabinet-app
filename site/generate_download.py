@@ -201,12 +201,12 @@ def shell(locale, page, title, description, body):
     current = ' aria-current="page"' if page == "home" else ""
     nav = (
         f'<a{current} href="{link_to(locale, page, "home")}">{escape(t["nav_download"])}</a>'
-        f'<a href="{legal_link(locale, "privacy")}">{escape(t["nav_privacy"])}</a>'
-        f'<a href="{legal_link(locale, "support")}">{escape(t["nav_support"])}</a>'
+        f'<a href="{legal_link(locale, "privacy")}" target="_blank" rel="noopener noreferrer">{escape(t["nav_privacy"])}</a>'
+        f'<a href="{legal_link(locale, "support")}" target="_blank" rel="noopener noreferrer">{escape(t["nav_support"])}</a>'
     )
     footer_nav = (
-        f'<a href="{legal_link(locale, "privacy")}">{escape(t["nav_privacy"])}</a>'
-        f'<a href="{legal_link(locale, "support")}">{escape(t["nav_support"])}</a>'
+        f'<a href="{legal_link(locale, "privacy")}" target="_blank" rel="noopener noreferrer">{escape(t["nav_privacy"])}</a>'
+        f'<a href="{legal_link(locale, "support")}" target="_blank" rel="noopener noreferrer">{escape(t["nav_support"])}</a>'
     )
     return f'''<!doctype html>
 <html lang="{HTML_LANG[locale]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow"><title>{escape(title)} | {escape(t["brand"])}</title><meta name="description" content="{escape(description)}"><link rel="icon" href="{prefix}favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="{prefix}assets/site.css"></head><body>
@@ -238,7 +238,7 @@ def render_home(locale):
     start = (
         f'<section class="start-panel" aria-labelledby="start-title"><span class="start-icon">{icon("check")}</span>'
         f'<div class="start-copy"><h2 id="start-title">{escape(t["start_title"])}</h2><p>{escape(t["start_text"])}</p></div>'
-        f'<a class="support-link" href="{legal_link(locale, "support")}"><span class="sr-only">{escape(t["help_text"])} </span>{escape(t["help_link"])}{icon("arrow")}</a></section>'
+        f'<a class="support-link" href="{legal_link(locale, "support")}" target="_blank" rel="noopener noreferrer"><span class="sr-only">{escape(t["help_text"])} </span>{escape(t["help_link"])}{icon("arrow")}</a></section>'
     )
     script = (
         "<script>(function(){var ua=navigator.userAgent||'';"

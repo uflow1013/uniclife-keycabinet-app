@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { toCabinet, toMembership, toSku } from '../../common/domain/mappers.js';
 import { AppError } from '../../common/http/errors.js';
-import type { DbExecutor } from '../../db/client.js';
+import type { AppTransaction, DbExecutor } from '../../db/client.js';
 import {
   cabinetMemberships,
   cabinets,
@@ -47,7 +47,7 @@ export async function requireCabinetSuperAdmin(
 }
 
 export async function lockCabinet(
-  executor: DbExecutor,
+  executor: AppTransaction,
   cabinetId: string,
 ) {
   const [cabinet] = await executor
@@ -62,10 +62,30 @@ export async function lockCabinet(
   return cabinet;
 }
 
+export async function lockKeyCabinet(transaction: AppTransaction, keyId: string) {
+  const [reference] = await transaction
+    .select({ cabinetId: keys.cabinetId })
+    .from(keys)
+    .where(eq(keys.id, keyId))
+    .limit(1);
+  if (!reference) throw new AppError(404, 'KEY_NOT_FOUND', '钥匙不存在');
+
+  // Serialize writes on the cabinet before touching the key or its records.
+  await lockCabinet(transaction, reference.cabinetId);
+  const [current] = await transaction
+    .select()
+    .from(keys)
+    .where(and(eq(keys.id, keyId), eq(keys.cabinetId, reference.cabinetId)))
+    .limit(1);
+  if (!current) throw new AppError(404, 'KEY_NOT_FOUND', '钥匙不存在');
+  return current;
+}
+
 export async function touchCabinet(
   executor: DbExecutor,
   cabinetId: string,
   expectedVersion?: number,
+  eventCount: 1 | 2 = 1,
 ) {
   const conditions = [eq(cabinets.id, cabinetId)];
   if (expectedVersion !== undefined) {
@@ -74,7 +94,7 @@ export async function touchCabinet(
   const [updated] = await executor
     .update(cabinets)
     .set({
-      version: sql`${cabinets.version} + 1`,
+      version: sql`${cabinets.version} + ${eventCount}`,
       lastSyncedAt: new Date().toISOString(),
     })
     .where(and(...conditions))

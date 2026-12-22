@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Keyboard, ScrollView, View } from 'react-native';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 
@@ -26,15 +26,10 @@ export default function CheckOutKeyRoute() {
   const app = usePrototypeApp();
   const cabinet = app.cabinets.find((candidate) => candidate.id === cabinetId);
   const key = app.keys.find((candidate) => candidate.id === keyId && candidate.cabinetId === cabinetId);
-  const offlineActionsBlocked = app.isOffline && !app.offlineWritableCabinetIds.includes(cabinetId);
-  const defaultCheckedOutAt = useMemo(() => {
-    const now = new Date();
-    now.setSeconds(0, 0);
-    return now.toISOString();
-  }, []);
+  const offlineActionsBlocked = app.isOffline && !app.offlineKeyWorkCabinetIds.includes(cabinetId);
   const [borrowerName, setBorrowerName] = useState('');
   const [borrowerContact, setBorrowerContact] = useState('');
-  const [checkedOutAt, setCheckedOutAt] = useState(defaultCheckedOutAt);
+  const [checkedOutAt, setCheckedOutAt] = useState(() => new Date().toISOString());
   const [expectedReturnAt, setExpectedReturnAt] = useState<string>();
   const [quickReturnDays, setQuickReturnDays] = useState<QuickReturnDays>();
   const [errors, setErrors] = useState<Record<string, string>>({});

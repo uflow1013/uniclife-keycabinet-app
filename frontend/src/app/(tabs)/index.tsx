@@ -28,7 +28,14 @@ export default function HomeRoute() {
   const { palette } = useAppTheme();
   const { unreadCount } = useNotifications();
   const { onRefresh, refreshing } = useAppRefresh();
-  const refreshControl = useAppRefreshControl({ onRefresh, refreshing });
+  const canPullToRefresh = state.online && !state.offlineMode && !state.workspaceRefreshing;
+  // Keep the gesture and use the Home header for progress.
+  const refreshControl = useAppRefreshControl({
+    onRefresh: canPullToRefresh ? onRefresh : undefined,
+    refreshing: false,
+  });
+  const showRefreshProgress = !state.offlineMode &&
+    (state.workspaceRefreshing || (state.online && refreshing));
   const cabinets = selectors.cabinetsForCurrentUser();
   const manuals = selectCabinetManuals(cabinets, selectors.skuById);
   const borrowedKeys = selectors.borrowedKeys();
@@ -177,7 +184,7 @@ export default function HomeRoute() {
             </Pressable>
             <View className="min-w-0 flex-1 items-center justify-center">
               <OfflineModeBadge />
-              {state.workspaceRefreshing && !state.offlineMode ? (
+              {showRefreshProgress ? (
                 <ActivityIndicator
                   accessible
                   accessibilityLabel={t('common.loading')}
@@ -185,6 +192,7 @@ export default function HomeRoute() {
                   className="scale-75"
                   color={palette.muted}
                   size="small"
+                  testID="home-refresh-progress"
                 />
               ) : null}
             </View>
@@ -247,9 +255,9 @@ export default function HomeRoute() {
                   <AppIcon name="key" size={27} tone="warning" />
                 </View>
                 <View className="min-w-0 flex-1 gap-0.5">
-                  <View className="flex-row items-baseline gap-2">
+                  <View className="flex-row flex-wrap items-baseline gap-x-2">
                     <AppText variant="metric" tone="foreground">{borrowedKeys.length}</AppText>
-                    <AppText className="flex-1" variant="label" tone="foreground">{t('home.borrowedCountLabel')}</AppText>
+                    <AppText className="max-w-full" variant="label" tone="foreground">{t('home.borrowedCountLabel')}</AppText>
                   </View>
                   <AppText variant="caption" tone={overdueCount ? 'danger' : 'muted'}>{t('home.overdueCountLabel', { count: overdueCount })}</AppText>
                 </View>

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import { useApp } from '@/app-state';
+import { isOfflineWriteAllowed } from '@/app-state/offline-policy';
 import { TranslationKey, useTranslation } from '@/i18n';
 
 import {
@@ -92,10 +93,11 @@ function idempotencyKey(prefix: string) {
 }
 
 export function usePrototypeApp(): PrototypeApp {
-  const source = useApp() as unknown as AppSource;
+  const app = useApp();
   const { t } = useTranslation();
 
   return useMemo(() => {
+    const source = app as unknown as AppSource;
     const state = source.state;
     const users = array(state.users);
     const skus = array(state.skus);
@@ -120,13 +122,15 @@ export function usePrototypeApp(): PrototypeApp {
       return rawMemberships.some((membership) => text(membership.cabinetId) === cabinetId && text(membership.userId) === currentUserId);
     });
     const visibleCabinetIds = new Set(rawCabinets.map((cabinet) => text(cabinet.id)));
-    const offlineWritableCabinetIds = (state.online === false || state.offlineMode === true)
-      ? rawCabinets
-        .filter((cabinet) => rawMemberships.filter(
-          (membership) => text(membership.cabinetId) === text(cabinet.id),
-        ).length === 1)
-        .map((cabinet) => text(cabinet.id))
-      : [];
+    const offlineMode = state.offlineMode === true;
+    const isOffline = state.online === false || offlineMode;
+    const offlineCabinetIds = isOffline ? [...visibleCabinetIds] : [];
+    const offlineWritableCabinetIds = offlineCabinetIds.filter((cabinetId) =>
+      isOfflineWriteAllowed(app.state, cabinetId, currentUserId),
+    );
+    const offlineKeyWorkCabinetIds = offlineMode ? offlineWritableCabinetIds : offlineCabinetIds.filter((cabinetId) =>
+      isOfflineWriteAllowed(app.state, cabinetId, currentUserId, true),
+    );
     const cabinetVersionById = new Map(
       rawCabinets.map((cabinet) => [text(cabinet.id), number(cabinet.version)]),
     );
@@ -157,7 +161,7 @@ export function usePrototypeApp(): PrototypeApp {
         const dueAt = activeLoan?.expectedReturnAt ? new Date(activeLoan.expectedReturnAt) : undefined;
         const status: Exclude<KeyStatus, 'empty'> = activeLoan
           ? dueAt && dueAt.getTime() < now.getTime() ? 'overdue' : 'checkedOut'
-          : 'available';
+          : key.status === 'borrowed' ? 'checkedOut' : 'available';
         const slot = rawSlots.find((candidate) => text(candidate.id) === text(key.slotId));
         return {
           id: text(key.id),
@@ -340,19 +344,20 @@ export function usePrototypeApp(): PrototypeApp {
       events,
       currentUserId,
       now: new Date().toISOString(),
-      isOffline: state.online === false,
-      offlineMode: state.offlineMode === true,
+      isOffline,
+      offlineMode,
       offlineSyncStatus: state.offlineSyncStatus === 'syncing' || state.offlineSyncStatus === 'success' || state.offlineSyncStatus === 'conflict'
         ? state.offlineSyncStatus
         : 'idle',
       offlinePendingCount: number(state.offlinePendingCount),
       offlineConflictCount: number(state.offlineConflictCount),
       offlineWritableCabinetIds,
+      offlineKeyWorkCabinetIds,
       isLoading: state.hydrated === false,
       sessionExpired: state.sessionStatus === 'expired',
       ...actions,
     };
-  }, [source, t]);
+  }, [app, t]);
 }
 
 export function maskContact(value?: string) {

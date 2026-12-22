@@ -108,6 +108,7 @@ export type PrototypeSnapshot = {
   offlinePendingCount: number;
   offlineConflictCount: number;
   offlineWritableCabinetIds: string[];
+  offlineKeyWorkCabinetIds: string[];
   isLoading: boolean;
   sessionExpired: boolean;
 };

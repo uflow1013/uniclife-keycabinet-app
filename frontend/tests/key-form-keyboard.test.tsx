@@ -24,7 +24,7 @@ const mockApp = {
   keys: [{ id: 'key', cabinetId: 'cabinet', name: 'Key', status: 'available', note: '' }],
   events: [],
   isOffline: false,
-  offlineWritableCabinetIds: [],
+  offlineKeyWorkCabinetIds: [],
 };
 const originalOS = Platform.OS;
 

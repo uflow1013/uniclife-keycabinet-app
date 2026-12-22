@@ -3,6 +3,8 @@ import {
   checkoutKeyRequestSchema,
   entityIdSchema,
   returnKeyRequestSchema,
+  syncLoanRequestSchema,
+  type SyncLoanResult,
   updateKeyRequestSchema,
   writeOptionsSchema,
 } from '@uniclife/shared';
@@ -19,13 +21,14 @@ import { createEntityId } from '../../common/security/ids.js';
 import { requireDatabase, type AppDatabase } from '../../db/client.js';
 import { cabinetEvents, cabinets, keys, keySlots, loans } from '../../db/schema.js';
 import { appendAudit } from '../audit/service.js';
-import { requireCabinetMember, touchCabinet } from '../cabinets/service.js';
+import { lockCabinet, lockKeyCabinet, requireCabinetMember, touchCabinet } from '../cabinets/service.js';
 import {
   publishRealtimeChange,
   type CabinetRealtimeChange,
   type RealtimePublisher,
 } from '../realtime/hub.js';
 import { cabinetParamsSchema, registerKeyOperationResultRoutes } from './operation-results.js';
+import { syncLoan } from './sync-loan.js';
 
 const keyParamsSchema = z.object({ keyId: entityIdSchema });
 
@@ -72,6 +75,7 @@ export async function registerKeyRoutes(
           retainSuccessfulResult: true,
         },
         async (transaction) => {
+          await lockCabinet(transaction, cabinetId);
           await requireCabinetMember(transaction, cabinetId, currentUser.id);
           const [slot] = await transaction
             .select()
@@ -165,10 +169,7 @@ export async function registerKeyRoutes(
           requestId: input.requestId,
         },
         async (transaction) => {
-          const [current] = await transaction.select().from(keys).where(eq(keys.id, keyId)).limit(1);
-          if (!current) {
-            throw new AppError(404, 'KEY_NOT_FOUND', '钥匙不存在');
-          }
+          const current = await lockKeyCabinet(transaction, keyId);
           await requireCabinetMember(transaction, current.cabinetId, currentUser.id);
           const [updated] = await transaction
             .update(keys)
@@ -244,10 +245,7 @@ export async function registerKeyRoutes(
           requestId: input.requestId,
         },
         async (transaction) => {
-          const [current] = await transaction.select().from(keys).where(eq(keys.id, keyId)).limit(1);
-          if (!current) {
-            throw new AppError(404, 'KEY_NOT_FOUND', '钥匙不存在');
-          }
+          const current = await lockKeyCabinet(transaction, keyId);
           await requireCabinetMember(transaction, current.cabinetId, currentUser.id);
           const [activeLoan] = await transaction
             .select({ id: loans.id })
@@ -299,6 +297,22 @@ export async function registerKeyRoutes(
     }
   });
 
+  app.post('/keys/:keyId/sync-loan', async (request) => {
+    const { keyId } = keyParamsSchema.parse(request.params);
+    const input = syncLoanRequestSchema.parse(request.body);
+    const { id: actorId } = await requireAuth(request);
+    const database = requireDatabase();
+    try {
+      const { loanId, change } = await database.transaction((transaction) =>
+        syncLoan(transaction, keyId, actorId, input));
+      publishRealtimeChange(app, options.realtime, change);
+      return ok<SyncLoanResult>({ loanId });
+    } catch (error) {
+      await recordFailure(database, actorId, 'keys.sync_loan', keyId, error);
+      throw error;
+    }
+  });
+
   app.post('/keys/:keyId/checkout', async (request) => {
     const { keyId } = keyParamsSchema.parse(request.params);
     const input = checkoutKeyRequestSchema.parse(request.body);
@@ -315,10 +329,7 @@ export async function registerKeyRoutes(
           retainSuccessfulResult: true,
         },
         async (transaction) => {
-          const [current] = await transaction.select().from(keys).where(eq(keys.id, keyId)).limit(1);
-          if (!current) {
-            throw new AppError(404, 'KEY_NOT_FOUND', '钥匙不存在');
-          }
+          const current = await lockKeyCabinet(transaction, keyId);
           await requireCabinetMember(transaction, current.cabinetId, currentUser.id);
           if (current.status !== 'available') {
             throw new AppError(409, 'KEY_NOT_AVAILABLE', '钥匙当前不可领取');
@@ -429,10 +440,7 @@ export async function registerKeyRoutes(
           retainSuccessfulResult: true,
         },
         async (transaction) => {
-          const [current] = await transaction.select().from(keys).where(eq(keys.id, keyId)).limit(1);
-          if (!current) {
-            throw new AppError(404, 'KEY_NOT_FOUND', '钥匙不存在');
-          }
+          const current = await lockKeyCabinet(transaction, keyId);
           await requireCabinetMember(transaction, current.cabinetId, currentUser.id);
           if (input.loanId === undefined && current.status !== 'borrowed') {
             throw new AppError(409, 'KEY_NOT_BORROWED', '钥匙当前未被领取');

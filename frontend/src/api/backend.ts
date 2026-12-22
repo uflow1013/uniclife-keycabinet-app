@@ -21,6 +21,8 @@ import type {
   RegisterRequest,
   ReturnKeyRequest,
   SignInRequest,
+  SyncLoanRequest,
+  SyncLoanResult,
   UpdateKeyRequest,
   UserAccount,
   WriteOptions,
@@ -30,6 +32,10 @@ import { callApi } from './client';
 
 type Session = { token: string; expiresAt: string | null };
 type AuthResult = { user: CurrentUserAccount; session: Session };
+type CabinetDetailResponse = Omit<CabinetDetail, 'activeLoans' | 'cabinet'> & {
+  activeLoans?: CabinetDetail['activeLoans'];
+  cabinet: Omit<Cabinet, 'version'> & { version?: Cabinet['version'] };
+};
 
 const persistentSession = process.env.EXPO_OS !== 'web';
 
@@ -113,7 +119,7 @@ export const backendApi = {
     ),
   listCabinets: (token: string) => callApi<CabinetSummary[]>('/cabinets', { token }),
   getCabinet: (token: string, cabinetId: string) =>
-    callApi<CabinetDetail>(`/cabinets/${encodeURIComponent(cabinetId)}`, { token }),
+    callApi<CabinetDetailResponse>(`/cabinets/${encodeURIComponent(cabinetId)}`, { token }),
   resolveCabinetQr: (token: string, code: string) =>
     callApi<CabinetQrResolution>(
       '/cabinets/resolve-qr',
@@ -223,5 +229,10 @@ export const backendApi = {
     callApi<{ items: CabinetEvent[]; actors: UserAccount[] }>(
       '/records/events?limit=200',
       { token },
+    ),
+  syncLoan: (token: string, keyId: string, input: SyncLoanRequest) =>
+    callApi<SyncLoanResult>(
+      `/keys/${encodeURIComponent(keyId)}/sync-loan`,
+      { ...json('POST', input), token },
     ),
 };
