@@ -10,7 +10,7 @@ import { isExpectedReturnAfter } from '@/components/ui/date-time';
 import { CheckoutKeyboardAccessories } from '@/features/cabinet-prototype/components/checkout-keyboard-accessory';
 import { PrototypeEventList } from '@/features/cabinet-prototype/components/event-list';
 import { usePrototypeDialog } from '@/features/cabinet-prototype/components/prototype-dialog';
-import { ActionButton, FilterChip, FormField, Notice, ScreenHeader, SectionCard, SectionTitle, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
+import { ActionButton, FilterChip, FormField, ScreenHeader, SectionCard, SectionTitle, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
 import { usePrototypeApp } from '@/features/cabinet-prototype/use-prototype-app';
 import { TranslationKey, useTranslation } from '@/i18n';
 
@@ -28,6 +28,7 @@ export default function CheckOutKeyRoute() {
   const app = usePrototypeApp();
   const cabinet = app.cabinets.find((candidate) => candidate.id === cabinetId);
   const key = app.keys.find((candidate) => candidate.id === keyId && candidate.cabinetId === cabinetId);
+  const offlineActionsBlocked = app.isOffline && !app.offlineKeyWorkCabinetIds.includes(cabinetId);
   const defaultCheckedOutAt = useMemo(() => {
     const now = new Date();
     now.setSeconds(0, 0);
@@ -164,7 +165,6 @@ export default function CheckOutKeyRoute() {
                 : t(trKey('loan.keyNoteEmptyReminder'))}
             </AppText>
           </View>
-          {app.isOffline ? <Notice description={t(trKey('loan.offlineDescription'))} title={t(trKey('loan.offlineTitle'))} tone="warning" /> : null}
           <SectionCard>
             <FormField
               error={errors.borrowerName}
@@ -232,17 +232,20 @@ export default function CheckOutKeyRoute() {
       </View>
 
       <CheckoutKeyboardAccessories
-        disabled={busy || app.isOffline}
+        disabled={busy || offlineActionsBlocked}
         label={busy ? t(trKey('loan.submitting')) : t(trKey('loan.confirmCheckout'))}
         nativeIDs={[borrowerNameKeyboardAccessoryId, borrowerContactKeyboardAccessoryId]}
         onPress={() => void submit()}
       />
 
       <SafeAreaView className="border-t border-line bg-background" edges={['bottom']}>
-        <View className={`mx-auto w-full max-w-content px-screen ${keyboardVisible ? 'items-end py-2' : 'pt-3'}`}>
+        <View className={`mx-auto w-full max-w-content gap-2 px-screen ${keyboardVisible ? 'items-end py-2' : 'pt-3'}`}>
+          {offlineActionsBlocked ? (
+            <AppText variant="caption" tone="muted">{t('common.offlineSharedReadOnly')}</AppText>
+          ) : null}
           <ActionButton
             compact={keyboardVisible}
-            disabled={busy || app.isOffline}
+            disabled={busy || offlineActionsBlocked}
             icon="checkOut"
             label={busy ? t(trKey('loan.submitting')) : t(trKey('loan.confirmCheckout'))}
             onPress={() => void submit()}

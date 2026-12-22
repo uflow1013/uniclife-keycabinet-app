@@ -20,11 +20,11 @@
 
 ## 用户入口：固定二维码与下载页
 
-给用户的入口只有一个二维码，它指向 GitHub Pages 下载页 `https://ytwl1013.github.io/uniclife-keycabinet-app/`。页面会识别手机系统：iPhone 用户进入说明页，Android 用户进入说明页后下载 APK。二维码永远不用重印。
+给用户的入口只有一个二维码，它指向 GitHub Pages 下载页 `https://uflow1013.github.io/uniclife-keycabinet-app/`。页面会识别手机系统：iPhone 按钮直接打开 App Store 产品页，Android 用户进入说明页后下载 APK。只要下载页地址不变，更新应用版本无需重印二维码。
 
 下载页源码在本仓库 `site/`，**和其他代码走同样的 `dev → main` PR 流程**，合并到 `main` 后由 `.github/workflows/pages.yml` 自动发布（只发布 `site/` 生成的页面）。要改说明文字或链接，编辑 `site/generate_download.py` 顶部的常量和文案即可。
 
-**iOS 上架后的一次性动作：** 在 `site/generate_download.py` 里把 `APP_STORE_URL` 填成 App Store 链接，合并到 `main`。在此之前 iPhone 页不显示按钮，只提示用户去 App Store 搜索 UnicLife。详见 [download-qr/README.md](download-qr/README.md)。
+**iOS 固定下载链接：** `site/generate_download.py` 的 `APP_STORE_URL` 已配置为 `https://apps.apple.com/app/id6809292074`，中英文首页的 iPhone 按钮直接打开该链接。链接不写国家或版本号，同一应用后续更新无需改链接。各地区能否下载由 App Store Connect 的销售范围和上架状态决定，详见 [download-qr/README.md](download-qr/README.md)。
 
 ## 二、从改代码到合入 main（所有改动共用）
 
@@ -173,6 +173,14 @@ pnpm dlx eas-cli@latest update --channel production --message "更新说明" --e
   git tag -d android-v1.1.0
   ```
 
+### C. App 内 APK 更新提示
+
+带更新提示的 Android 生产版在启动时查询 GitHub 的最新正式 Release。只有 `android-vX.Y.Z` 比当前安装版本更高，且 `uniclife-android.apk` 已上传时，才会显示「发现新版本」。点击「打开下载页」会用浏览器打开官方安装指南，用户下载后通过 Android 安装器覆盖安装。
+
+查询成功且没有新版时，最早在 6 小时后的启动再次检查。选择「稍后」或打开下载页后，最早在 24 小时后的启动再次检查。断网或 GitHub 请求失败时，App 继续正常启动。
+
+要让已经安装 `1.0.0` 的用户也能收到升级提醒，可以在发布新版 APK 前，将更新提示作为兼容 `1.0.0` 的 OTA 发到 `production` 通道。如果提示随 `1.1.0` 安装包首次发布，`1.0.0` 用户要先手动覆盖安装一次。
+
 ## 五、iOS 发布流程（TestFlight 与 App Store）
 
 iOS 没有 GitHub Actions 工作流，目前由本地命令触发 EAS 构建。iOS 同样可以使用 OTA。
@@ -236,7 +244,7 @@ iOS 没有 GitHub Actions 工作流，目前由本地命令触发 EAS 构建。i
    - 运行 iOS 的 EAS 构建并提交 TestFlight。
 7. 如果只有 JS 改动：在 Actions 里运行 **Publish EAS Update**，分支选 `main`。
 8. 真机验证后，iOS 在 App Store Connect 提交审核。
-9. iOS 通过审核并上架后，把 App Store 链接填进 `site/generate_download.py` 的 `APP_STORE_URL`，走 PR 合并到 `main`，下载页的 iPhone 按钮就会出现。
+9. iOS 通过审核并上架后，验证下载页的 iPhone 按钮能打开 `https://apps.apple.com/app/id6809292074`，并核对目标国家/地区可下载。该链接已固定配置，后续版本无需重复修改；网页改动仍走 PR 合并到 `main` 后发布。
 
 ## 八、发布前检查清单
 
@@ -266,4 +274,7 @@ iOS 没有 GitHub Actions 工作流，目前由本地命令触发 EAS 构建。i
 先看 Render 日志，多数是迁移 SQL 报错或缺少环境变量；失败时旧版本仍在运行，修好后重新合并即可。
 
 **想回退？**
+
+1.1.0 客户端分发后，后端回滚目标必须保留两条离线回执接口和按 `loanId` 绑定归还的语义。优先前向修复。
+
 后端在 Render 回滚上一个部署（数据库迁移不会回退）；OTA 重新发布上一个版本的更新；原生包需要重新发新版本。

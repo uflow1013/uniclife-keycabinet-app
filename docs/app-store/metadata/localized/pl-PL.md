@@ -34,19 +34,19 @@ klucze,szafka,wydanie,zwrot,pożyczka,termin,rejestr,administrator,skaner
 技术支持网址 / Support URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/support/pl/
+https://uflow1013.github.io/uniclife-legal/support/pl/
 ```
 
 隐私政策网址 / Privacy Policy URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/pl/
+https://uflow1013.github.io/uniclife-legal/privacy/pl/
 ```
 
 用户隐私选择网址 / User Privacy Choices URL (optional)
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy-choices/pl/
+https://uflow1013.github.io/uniclife-legal/privacy-choices/pl/
 ```
 
 营销网址 / Marketing URL：选填，可留空。
@@ -91,11 +91,11 @@ Wymagana jest obsługiwana szafka UnicLife i aktywne konto. Niektóre funkcje wy
 本地语言隐私政策 / Localized privacy policy
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/pl/
+https://uflow1013.github.io/uniclife-legal/privacy/pl/
 ```
 
 本地语言站外删号入口 / Localized account deletion
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/delete-account/pl/
+https://uflow1013.github.io/uniclife-legal/delete-account/pl/
 ```

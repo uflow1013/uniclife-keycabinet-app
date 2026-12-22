@@ -4,6 +4,7 @@ import { useToast } from 'heroui-native/toast';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 
+import { isNetworkApiError } from '@/api/client';
 import { type Cabinet, useApp } from '@/app-state';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useAppRefreshControl } from '@/components/ui/app-refresh-control';
@@ -12,7 +13,6 @@ import { Pill } from '@/components/ui/pill';
 import { ProductImage } from '@/components/ui/product-image';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import {
-  Notice,
   ScreenHeader,
   StatePanel,
 } from '@/features/cabinet-prototype/components/prototype-ui';
@@ -30,6 +30,7 @@ export default function CabinetManagementRoute() {
   const cabinets = selectors.cabinetsForCurrentUser();
   const [selectedCabinet, setSelectedCabinet] = useState<Cabinet>();
   const [removingCabinetId, setRemovingCabinetId] = useState<string>();
+  const isOffline = !state.online || state.offlineMode;
   const selectedIsSuperAdmin = Boolean(
     selectedCabinet && selectors.isCabinetSuperAdmin(selectedCabinet.id),
   );
@@ -39,7 +40,7 @@ export default function CabinetManagementRoute() {
   };
 
   const removeCabinet = async () => {
-    if (!selectedCabinet || removingCabinetId) return;
+    if (!selectedCabinet || removingCabinetId || isOffline) return;
     const cabinet = selectedCabinet;
     const isSuperAdmin = selectors.isCabinetSuperAdmin(cabinet.id);
     setRemovingCabinetId(cabinet.id);
@@ -67,12 +68,14 @@ export default function CabinetManagementRoute() {
         placement: 'bottom',
         variant: 'success',
       });
-    } catch {
+    } catch (error) {
       setSelectedCabinet(undefined);
       toast.show({
         duration: 3000,
         id: `cabinet-remove-error-${cabinet.id}`,
-        label: t('cabinetManagement.actionFailed'),
+        label: t(isNetworkApiError(error)
+          ? 'cabinetManagement.offlineDescription'
+          : 'cabinetManagement.actionFailed'),
         placement: 'bottom',
         variant: 'danger',
       });
@@ -100,12 +103,8 @@ export default function CabinetManagementRoute() {
         contentInsetAdjustmentBehavior="automatic"
         refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}>
-        {!state.online ? (
-          <Notice
-            description={t('cabinetManagement.offlineDescription')}
-            title={t('cabinetManagement.offlineTitle')}
-            tone="warning"
-          />
+        {isOffline && cabinets.length ? (
+          <AppText variant="caption" tone="muted">{t('cabinetManagement.offlineDescription')}</AppText>
         ) : null}
 
         {cabinets.length ? cabinets.map((cabinet) => {
@@ -150,11 +149,11 @@ export default function CabinetManagementRoute() {
                   cabinet: cabinet.name,
                 })}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !state.online || Boolean(removingCabinetId) }}
+                accessibilityState={{ disabled: isOffline || Boolean(removingCabinetId) }}
                 className={`h-11 w-11 items-center justify-center rounded-pill bg-danger-soft ${
-                  !state.online || removingCabinetId ? 'opacity-45' : 'active:opacity-70'
+                  isOffline || removingCabinetId ? 'opacity-45' : 'active:opacity-70'
                 }`}
-                disabled={!state.online || Boolean(removingCabinetId)}
+                disabled={isOffline || Boolean(removingCabinetId)}
                 hitSlop={8}
                 onPress={() => setSelectedCabinet(cabinet)}
                 testID={`cabinet-management-remove-${cabinet.id}`}>
@@ -195,9 +194,11 @@ export default function CabinetManagementRoute() {
                   })}
                 </Dialog.Title>
                 <Dialog.Description className="text-center">
-                  {t(selectedIsSuperAdmin
-                    ? 'cabinetManagement.deleteConfirmDescription'
-                    : 'cabinetManagement.confirmDescription')}
+                  {t(isOffline
+                    ? 'cabinetManagement.offlineDescription'
+                    : selectedIsSuperAdmin
+                      ? 'cabinetManagement.deleteConfirmDescription'
+                      : 'cabinetManagement.confirmDescription')}
                 </Dialog.Description>
               </View>
             </View>
@@ -216,9 +217,9 @@ export default function CabinetManagementRoute() {
               <Pressable
                 accessibilityRole="button"
                 className={`min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-control bg-danger px-4 ${
-                  removingCabinetId ? 'opacity-60' : 'active:opacity-75'
+                  isOffline || removingCabinetId ? 'opacity-60' : 'active:opacity-75'
                 }`}
-                disabled={Boolean(removingCabinetId)}
+                disabled={isOffline || Boolean(removingCabinetId)}
                 onPress={() => void removeCabinet()}
                 testID="cabinet-remove-confirm-button">
                 {removingCabinetId ? (

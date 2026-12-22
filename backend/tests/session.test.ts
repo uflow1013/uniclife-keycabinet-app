@@ -12,14 +12,14 @@ function executorProbe() {
 }
 
 describe('session issuance', () => {
-  it('issues persistent mobile sessions without an expiry timestamp', async () => {
+  it('returns no date for persistent mobile sessions and stores an unbounded expiry', async () => {
     const { executor, values } = executorProbe();
 
     const session = await issueSession(executor, 'user-mobile', { persistent: true });
 
     expect(session.expiresAt).toBeNull();
     expect(values).toHaveBeenCalledWith(expect.objectContaining({
-      expiresAt: null,
+      expiresAt: 'infinity',
       userId: 'user-mobile',
     }));
   });

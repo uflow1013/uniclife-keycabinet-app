@@ -11,19 +11,19 @@
 技术支持网址（所有语言共用）：
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/support/
+https://uflow1013.github.io/uniclife-legal/support/
 ```
 
 隐私政策网址（在“App 隐私”中填写，所有语言共用）：
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/
+https://uflow1013.github.io/uniclife-legal/privacy/
 ```
 
 用户隐私选择网址（选填，已有页面）：
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy-choices/
+https://uflow1013.github.io/uniclife-legal/privacy-choices/
 ```
 
 营销网址：选填；目前没有独立的产品介绍站，建议留空。上述网址在提交前应再次用无痕窗口确认可访问，并核对隐私政策的运营主体及联系方式。

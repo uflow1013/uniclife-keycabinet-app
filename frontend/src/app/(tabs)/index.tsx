@@ -1,7 +1,7 @@
 import { Href, router, useLocalSearchParams } from 'expo-router';
 import { Dialog } from 'heroui-native/dialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LayoutChangeEvent, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, LayoutChangeEvent, Pressable, ScrollView, View } from 'react-native';
 
 import { Cabinet, ProductSku, useApp } from '@/app-state';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -11,11 +11,13 @@ import { ProductImage } from '@/components/ui/product-image';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { UserAvatar } from '@/features/account/components/account-ui';
 import { useAppRefresh } from '@/features/app-refresh/use-app-refresh';
+import { OfflineModeBadge, OfflineSyncBanner } from '@/features/app-refresh/offline-sync-banner';
 import { shouldAutomaticallyPromptHomeGuide } from '@/features/home/home-guide';
 import { HomeSpotlightGuide, SpotlightRect } from '@/features/home/components/home-spotlight-guide';
 import { selectCabinetManuals } from '@/features/manuals/select-cabinet-manuals';
 import { useNotifications } from '@/features/notifications/notifications-provider';
 import { useTranslation } from '@/i18n';
+import { useAppTheme } from '@/styles/theme';
 
 const GUIDE_STEPS = 3;
 
@@ -23,14 +25,22 @@ export default function HomeRoute() {
   const params = useLocalSearchParams<{ guideStep?: string }>();
   const { t } = useTranslation();
   const { actions, currentUser, selectors, state } = useApp();
+  const { palette } = useAppTheme();
   const { unreadCount } = useNotifications();
   const { onRefresh, refreshing } = useAppRefresh();
-  const refreshControl = useAppRefreshControl({ onRefresh, refreshing });
+  const canPullToRefresh = state.online && !state.offlineMode && !state.workspaceRefreshing;
+  // Keep the gesture and use the Home header for progress.
+  const refreshControl = useAppRefreshControl({
+    onRefresh: canPullToRefresh ? onRefresh : undefined,
+    refreshing: false,
+  });
+  const showRefreshProgress = !state.offlineMode &&
+    (state.workspaceRefreshing || (state.online && refreshing));
   const cabinets = selectors.cabinetsForCurrentUser();
   const manuals = selectCabinetManuals(cabinets, selectors.skuById);
   const borrowedKeys = selectors.borrowedKeys();
+  const workspaceUnavailable = !state.offlineSnapshotAt && (state.workspaceRefreshing || !state.online);
   const [guideConfirmationVisible, setGuideConfirmationVisible] = useState(false);
-  const [reconnecting, setReconnecting] = useState(false);
   const [guideStep, setGuideStep] = useState(0);
   const [guideVisible, setGuideVisible] = useState(false);
   const [spotlightRect, setSpotlightRect] = useState<SpotlightRect>();
@@ -113,14 +123,14 @@ export default function HomeRoute() {
   }, [params.guideStep, prepareGuideStep]);
   useEffect(() => {
     if (
-      !state.hydrated ||
+      workspaceUnavailable ||
       !shouldAutomaticallyPromptHomeGuide(currentUser, automaticGuideUserId.current)
     ) return;
     if (!currentUser) return;
     automaticGuideUserId.current = currentUser.id;
     const frame = requestAnimationFrame(() => setGuideConfirmationVisible(true));
     return () => cancelAnimationFrame(frame);
-  }, [currentUser, state.hydrated]);
+  }, [currentUser, workspaceUnavailable]);
   useEffect(() => () => {
     guideRequest.current += 1;
     if (guideFrame.current !== undefined) cancelAnimationFrame(guideFrame.current);
@@ -148,26 +158,6 @@ export default function HomeRoute() {
   const handleAddCabinetLayout = useCallback((event: LayoutChangeEvent) => {
     sectionY.current[2] = event.nativeEvent.layout.y;
   }, []);
-  const retryConnection = useCallback(async () => {
-    if (reconnecting) return;
-    setReconnecting(true);
-    try {
-      await actions.refresh();
-    } catch {
-      // The offline indicator remains visible and can be retried again.
-    } finally {
-      setReconnecting(false);
-    }
-  }, [actions, reconnecting]);
-
-  if (!state.hydrated) {
-    return (
-      <SafeAreaView className="flex-1 bg-background">
-        <View className="m-screen h-32 rounded-card bg-brand-soft" />
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
       <View className="bg-background">
@@ -193,19 +183,17 @@ export default function HomeRoute() {
               )}
             </Pressable>
             <View className="min-w-0 flex-1 items-center justify-center">
-              {!state.online ? (
-                <Pressable
-                  accessibilityLabel={`${t('common.offline')}, ${t('common.retry')}`}
-                  accessibilityRole="button"
-                  className="min-h-11 min-w-20 items-center justify-center rounded-control px-2 active:bg-surface"
-                  disabled={reconnecting}
-                  onPress={() => void retryConnection()}
-                  testID="home-offline-retry">
-                  <AppText variant="label" tone="danger">{t('common.offline')}</AppText>
-                  <AppText className="text-[10px] leading-3" tone="muted">
-                    {reconnecting ? t('common.loading') : t('common.retry')}
-                  </AppText>
-                </Pressable>
+              <OfflineModeBadge />
+              {showRefreshProgress ? (
+                <ActivityIndicator
+                  accessible
+                  accessibilityLabel={t('common.loading')}
+                  accessibilityRole="progressbar"
+                  className="scale-75"
+                  color={palette.muted}
+                  size="small"
+                  testID="home-refresh-progress"
+                />
               ) : null}
             </View>
             <View className="flex-row items-center justify-end gap-2">
@@ -253,33 +241,36 @@ export default function HomeRoute() {
         ref={scrollRef}
         refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}>
-        <View className="gap-3" collapsable={false} onLayout={handleActiveLoansLayout} ref={activeLoansGuideRef}>
-          <AppText className="px-1" variant="title" tone="foreground">{t('home.activeLoansTitle')}</AppText>
-          <Pressable
-            accessibilityRole="button"
-            className="gap-4 rounded-card border border-line bg-surface p-5 shadow-card active:opacity-75"
-            onPress={() => router.push('/(details)/loans' as Href)}
-            testID="home-borrowed-summary">
-            <View className="flex-row items-center gap-4">
-              <View className="h-14 w-14 items-center justify-center rounded-pill bg-warning-soft">
-                <AppIcon name="key" size={27} tone="warning" />
-              </View>
-              <View className="min-w-0 flex-1 gap-0.5">
-                <View className="flex-row items-baseline gap-2">
-                  <AppText variant="metric" tone="foreground">{borrowedKeys.length}</AppText>
-                  <AppText className="flex-1" variant="label" tone="foreground">{t('home.borrowedCountLabel')}</AppText>
+        <OfflineSyncBanner />
+        {!workspaceUnavailable ? (
+          <View className="gap-3" collapsable={false} onLayout={handleActiveLoansLayout} ref={activeLoansGuideRef}>
+            <AppText className="px-1" variant="title" tone="foreground">{t('home.activeLoansTitle')}</AppText>
+            <Pressable
+              accessibilityRole="button"
+              className="gap-4 rounded-card border border-line bg-surface p-5 shadow-card active:opacity-75"
+              onPress={() => router.push('/(details)/loans' as Href)}
+              testID="home-borrowed-summary">
+              <View className="flex-row items-center gap-4">
+                <View className="h-14 w-14 items-center justify-center rounded-pill bg-warning-soft">
+                  <AppIcon name="key" size={27} tone="warning" />
                 </View>
-                <AppText variant="caption" tone={overdueCount ? 'danger' : 'muted'}>{t('home.overdueCountLabel', { count: overdueCount })}</AppText>
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <View className="flex-row flex-wrap items-baseline gap-x-2">
+                    <AppText variant="metric" tone="foreground">{borrowedKeys.length}</AppText>
+                    <AppText className="max-w-full" variant="label" tone="foreground">{t('home.borrowedCountLabel')}</AppText>
+                  </View>
+                  <AppText variant="caption" tone={overdueCount ? 'danger' : 'muted'}>{t('home.overdueCountLabel', { count: overdueCount })}</AppText>
+                </View>
+                <View
+                  className="min-h-11 flex-row items-center justify-center gap-2 rounded-control bg-brand px-4"
+                  testID="home-return-borrowed-key">
+                  <AppIcon name="return" size={19} tone="onBrand" />
+                  <AppText variant="label" tone="onBrand">{t('home.returnBorrowedKey')}</AppText>
+                </View>
               </View>
-              <View
-                className="min-h-11 flex-row items-center justify-center gap-2 rounded-control bg-brand px-4"
-                testID="home-return-borrowed-key">
-                <AppIcon name="return" size={19} tone="onBrand" />
-                <AppText variant="label" tone="onBrand">{t('home.returnBorrowedKey')}</AppText>
-              </View>
-            </View>
-          </Pressable>
-        </View>
+            </Pressable>
+          </View>
+        ) : null}
 
         <View className="gap-3" collapsable={false} onLayout={handleCabinetsLayout} ref={cabinetsGuideRef}>
           <AppText className="px-1" variant="title" tone="foreground">
@@ -287,12 +278,12 @@ export default function HomeRoute() {
           </AppText>
           {cabinets.length ? cabinets.map((cabinet) => (
             <CabinetCard cabinet={cabinet} key={cabinet.id} sku={selectors.skuById(cabinet.skuId)} />
-          )) : (
+          )) : !workspaceUnavailable ? (
             <View className="items-center gap-3 rounded-card border border-dashed border-line bg-surface px-6 py-8">
               <AppIcon name="cabinet" size={28} tone="brand" />
               <AppText className="text-center" variant="label" tone="muted">{t('home.noCabinetsDescription')}</AppText>
             </View>
-          )}
+          ) : null}
           <Pressable
             accessibilityRole="button"
             className="min-h-[50px] flex-row items-center justify-center gap-2 rounded-control border border-brand bg-brand-soft px-4 active:opacity-75"

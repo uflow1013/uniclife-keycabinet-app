@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Linking, Pressable, ScrollView, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
+import { isNetworkApiError } from '@/api/client';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useAppRefreshControl } from '@/components/ui/app-refresh-control';
@@ -320,12 +321,19 @@ export function CabinetSettings({
   const visibleMembers = app.members.filter((member) => member.cabinetId === cabinet.id);
   const configuredKeys = app.keys.filter((key) => key.cabinetId === cabinet.id);
   const isSuperAdmin = cabinet.role === 'superAdmin';
+  const isOffline = app.isOffline || app.offlineMode;
+  const offlineRenameBlocked = isOffline && !app.offlineWritableCabinetIds.includes(cabinet.id);
+  const offlineAtConfirmation = useRef(isOffline);
   const confirmation = usePrototypeDialog();
+  const networkRequiredMessage = t('cabinet.offlineDescription');
 
   if (cabinetNameSource !== cabinet.name) {
     setCabinetNameSource(cabinet.name);
     setCabinetName(cabinet.name);
   }
+  useEffect(() => {
+    offlineAtConfirmation.current = isOffline;
+  }, [isOffline]);
   useEffect(() => {
     if (!deleteAllOpen || deleteCountdown <= 0) return undefined;
     const timer = setTimeout(() => setDeleteCountdown((value) => Math.max(0, value - 1)), 1000);
@@ -342,13 +350,23 @@ export function CabinetSettings({
     : 0;
   const invitationExpired = Boolean(joinInvitation && invitationSeconds === 0);
 
+  const showFailure = (message: string) => {
+    Alert.alert(t('cabinet.actionFailedTitle'), message);
+  };
+
+  const canConfirmOnlineAction = () => {
+    if (!offlineAtConfirmation.current) return true;
+    showFailure(networkRequiredMessage);
+    return false;
+  };
+
   const run = async (id: string, action: () => Promise<void>, successKey: string) => {
     setBusyId(id);
     try {
       await action();
       Alert.alert(t(trKey('cabinet.successTitle')), t(trKey(successKey)));
-    } catch {
-      Alert.alert(t(trKey('cabinet.actionFailedTitle')), t(trKey('cabinet.actionFailedDescription')));
+    } catch (error) {
+      showFailure(isNetworkApiError(error) ? networkRequiredMessage : t('cabinet.actionFailedDescription'));
     } finally {
       setBusyId(undefined);
     }
@@ -363,7 +381,9 @@ export function CabinetSettings({
       cancelLabel: t(trKey('cabinet.cancel')),
       tone: 'danger',
     });
-    if (confirmed) await run(membershipId, () => app.removeMember({ cabinetId: cabinet.id, membershipId }), 'cabinet.memberRemovedSuccess');
+    if (confirmed && canConfirmOnlineAction()) {
+      await run(membershipId, () => app.removeMember({ cabinetId: cabinet.id, membershipId }), 'cabinet.memberRemovedSuccess');
+    }
   };
 
   const transferSuperAdmin = async (membershipId: string, name: string) => {
@@ -375,7 +395,7 @@ export function CabinetSettings({
       cancelLabel: t(trKey('cabinet.cancel')),
       tone: 'danger',
     });
-    if (confirmed) {
+    if (confirmed && canConfirmOnlineAction()) {
       await run(
         membershipId,
         () => app.transferSuperAdmin({ cabinetId: cabinet.id, membershipId }),
@@ -385,13 +405,13 @@ export function CabinetSettings({
   };
 
   const openDeleteAll = () => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || isOffline) return;
     setDeleteCountdown(5);
     setDeleteAllOpen(true);
   };
 
   const deleteAll = async () => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || isOffline) return;
     await run('delete-all', () => app.deleteAllKeys({ cabinetId: cabinet.id }), 'cabinet.keysDeletedSuccess');
     setDeleteAllOpen(false);
   };
@@ -414,7 +434,7 @@ export function CabinetSettings({
       cancelLabel: t(trKey('cabinet.cancel')),
       tone: 'danger',
     });
-    if (!confirmed) return;
+    if (!confirmed || !canConfirmOnlineAction()) return;
 
     setBusyId('delete-cabinet');
     try {
@@ -433,11 +453,8 @@ export function CabinetSettings({
         ),
       );
       router.replace('/(tabs)');
-    } catch {
-      Alert.alert(
-        t(trKey('cabinet.actionFailedTitle')),
-        t(trKey('cabinetManagement.actionFailed')),
-      );
+    } catch (error) {
+      showFailure(isNetworkApiError(error) ? networkRequiredMessage : t('cabinetManagement.actionFailed'));
     } finally {
       setBusyId(undefined);
     }
@@ -455,8 +472,8 @@ export function CabinetSettings({
       const invitation = await app.createJoinInvitation({ cabinetId: cabinet.id });
       setJoinInvitation(invitation);
       setInvitationClock(Date.now());
-    } catch {
-      Alert.alert(t(trKey('cabinet.actionFailedTitle')), t('cabinetInvite.failed'));
+    } catch (error) {
+      showFailure(isNetworkApiError(error) ? networkRequiredMessage : t('cabinetInvite.failed'));
     } finally {
       setBusyId(undefined);
     }
@@ -472,8 +489,8 @@ export function CabinetSettings({
       });
       setJoinInvitation(undefined);
       Alert.alert(t(trKey('cabinet.successTitle')), t('cabinetInvite.revoked'));
-    } catch {
-      Alert.alert(t(trKey('cabinet.actionFailedTitle')), t('cabinetInvite.failed'));
+    } catch (error) {
+      showFailure(isNetworkApiError(error) ? networkRequiredMessage : t('cabinetInvite.failed'));
     } finally {
       setBusyId(undefined);
     }
@@ -492,13 +509,19 @@ export function CabinetSettings({
             <SectionCard>
               <SectionTitle description={t(trKey('cabinet.renameDescription'))} title={t(trKey('cabinet.renameTitle'))} />
               <FormField label={t(trKey('cabinet.cabinetNameLabel'))} onChangeText={setCabinetName} placeholder={t(trKey('scan.cabinetNamePlaceholder'))} value={cabinetName} />
-              <ActionButton disabled={Boolean(busyId) || !cabinetName.trim() || cabinetName.trim() === cabinet.name} icon="settings" label={t(trKey('cabinet.renameAction'))} onPress={() => void rename()} tone="neutral" />
+              {offlineRenameBlocked ? (
+                <AppText variant="caption" tone="muted">{networkRequiredMessage}</AppText>
+              ) : null}
+              <ActionButton disabled={Boolean(busyId) || !cabinetName.trim() || cabinetName.trim() === cabinet.name || offlineRenameBlocked} icon="settings" label={t(trKey('cabinet.renameAction'))} onPress={() => void rename()} tone="neutral" />
             </SectionCard>
             <SectionCard>
               <SectionTitle
                 description={t('cabinetInvite.description')}
                 title={t('cabinetInvite.title')}
               />
+              {isOffline ? (
+                <AppText variant="caption" tone="muted">{networkRequiredMessage}</AppText>
+              ) : null}
               {joinInvitation && !invitationExpired ? (
                 <View className="items-center gap-4">
                   <View className="rounded-card bg-white p-4">
@@ -517,13 +540,13 @@ export function CabinetSettings({
                   </AppText>
                   <View className="w-full gap-3">
                     <ActionButton
-                      disabled={Boolean(busyId) || app.isOffline}
+                      disabled={Boolean(busyId) || isOffline}
                       label={t('cabinetInvite.refresh')}
                       onPress={() => void generateJoinInvitation()}
                       tone="neutral"
                     />
                     <ActionButton
-                      disabled={Boolean(busyId) || app.isOffline}
+                      disabled={Boolean(busyId) || isOffline}
                       label={t('cabinetInvite.revoke')}
                       onPress={() => void revokeJoinInvitation()}
                       tone="danger"
@@ -536,7 +559,7 @@ export function CabinetSettings({
                     <AppText tone="danger">{t('cabinetInvite.expired')}</AppText>
                   ) : null}
                   <ActionButton
-                    disabled={Boolean(busyId) || app.isOffline}
+                    disabled={Boolean(busyId) || isOffline}
                     icon="scan"
                     label={busyId === 'join-invitation'
                       ? t('cabinetInvite.generating')
@@ -546,7 +569,13 @@ export function CabinetSettings({
                 </View>
               )}
             </SectionCard>
-            <SectionTitle description={t(trKey('cabinet.membersDescription'))} title={t(trKey('cabinet.membersTitle'), { count: visibleMembers.length })} />
+            <SectionTitle
+              description={t(trKey('cabinet.membersDescription'))}
+              title={t(trKey('cabinet.membersTitle'), { count: visibleMembers.length })}
+            />
+            {isOffline && isSuperAdmin && visibleMembers.length > 1 ? (
+              <AppText variant="caption" tone="muted">{networkRequiredMessage}</AppText>
+            ) : null}
           </View>
         )}
         ListHeaderComponentStyle={{ marginBottom: 8 }}
@@ -566,18 +595,21 @@ export function CabinetSettings({
                 <View className="gap-3 rounded-control border border-danger bg-danger-soft p-4">
                   <AppText variant="title" tone="danger">{t(trKey('cabinet.deleteAllConfirmTitle'))}</AppText>
                   <AppText tone="content">{t(trKey('cabinet.deleteAllConfirmDescription'), { count: configuredKeys.length })}</AppText>
-                  <ActionButton disabled={deleteCountdown > 0 || Boolean(busyId)} icon="error" label={deleteCountdown > 0 ? t(trKey('cabinet.deleteAllCountdown'), { seconds: deleteCountdown }) : t(trKey('cabinet.deleteAllConfirm'))} onPress={() => void deleteAll()} tone="danger" />
+                  <ActionButton disabled={deleteCountdown > 0 || Boolean(busyId) || isOffline} icon="error" label={deleteCountdown > 0 ? t(trKey('cabinet.deleteAllCountdown'), { seconds: deleteCountdown }) : t(trKey('cabinet.deleteAllConfirm'))} onPress={() => void deleteAll()} tone="danger" />
                   <ActionButton disabled={Boolean(busyId)} label={t(trKey('cabinet.cancel'))} onPress={() => setDeleteAllOpen(false)} tone="neutral" />
                 </View>
               ) : (
                 <ActionButton
-                  disabled={!isSuperAdmin || Boolean(busyId) || app.isOffline || configuredKeys.length === 0}
+                  disabled={!isSuperAdmin || Boolean(busyId) || isOffline || configuredKeys.length === 0}
                   icon="error"
                   label={t(trKey('cabinet.clearKeysAction'))}
                   onPress={openDeleteAll}
                   tone="danger"
                 />
               )}
+              {isOffline && isSuperAdmin && configuredKeys.length > 0 ? (
+                <AppText variant="caption" tone="muted">{networkRequiredMessage}</AppText>
+              ) : null}
             </SectionCard>
 
             <SectionCard>
@@ -588,7 +620,7 @@ export function CabinetSettings({
                 title={t(trKey('cabinet.deleteCabinetSectionTitle'))}
               />
               <ActionButton
-                disabled={Boolean(busyId) || app.isOffline}
+                disabled={Boolean(busyId) || isOffline}
                 icon="trash"
                 label={busyId === 'delete-cabinet'
                   ? t(trKey('cabinetManagement.removing'))
@@ -598,6 +630,9 @@ export function CabinetSettings({
                 onPress={() => void removeCabinet()}
                 tone="danger"
               />
+              {isOffline ? (
+                <AppText variant="caption" tone="muted">{networkRequiredMessage}</AppText>
+              ) : null}
             </SectionCard>
           </View>
         )}
@@ -625,7 +660,8 @@ export function CabinetSettings({
                     <Pressable
                       accessibilityLabel={t(trKey('cabinet.memberActions'))}
                       accessibilityRole="button"
-                      className="h-11 w-11 items-center justify-center rounded-pill active:opacity-70"
+                      className={`h-11 w-11 items-center justify-center rounded-pill ${isOffline ? 'opacity-40' : 'active:opacity-70'}`}
+                      disabled={isOffline}
                       onPress={() => setOpenMemberMenu((value) => value === member.id ? undefined : member.id)}>
                       <AppIcon name="more" size={22} tone="muted" />
                     </Pressable>
@@ -635,12 +671,12 @@ export function CabinetSettings({
               {openMemberMenu === member.id ? (
                 <View className="flex-row flex-wrap items-center justify-end gap-3 border-t border-line pt-2">
                   <InlineButton
-                    disabled={Boolean(busyId)}
+                    disabled={Boolean(busyId) || isOffline}
                     label={t(trKey('cabinet.transferSuperAdmin'))}
                     onPress={() => void transferSuperAdmin(member.id, member.name)}
                   />
                   <InlineButton
-                    disabled={Boolean(busyId)}
+                    disabled={Boolean(busyId) || isOffline}
                     label={t(trKey('cabinet.removeMember'))}
                     onPress={() => void removeMember(member.id, member.name)}
                     tone="danger"

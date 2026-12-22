@@ -11,6 +11,7 @@ export type AppIconName =
   | 'accountCircle'
   | 'key'
   | 'error'
+  | 'offline'
   | 'arrowForward'
   | 'return'
   | 'authorize'

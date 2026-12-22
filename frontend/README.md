@@ -118,10 +118,14 @@ notice instead of displaying an indefinite loader. The stored token is only
 removed when the backend explicitly rejects it, so a temporary outage is not
 misreported as an expired session.
 
-When connectivity returns, `NetworkRecovery` refreshes read-only workspace data or
-rechecks a stored session. While offline and in the foreground, it retries every
-five seconds with at most one recovery request in flight; it also handles returning
-from system settings. It never resubmits registration or cabinet write actions.
+After an unexpected disconnect, `NetworkRecovery` retries every five seconds while the
+app is in the foreground, with at most one recovery request in flight. It also handles
+returning from system settings. When a user chooses offline mode, the app keeps cabinet
+changes on the device until they tap the indicator on Home to sync and return online.
+A single-admin cabinet may store key creation, editing, checkout, return, rename, and
+cabinet deletion actions in a per-account Outbox for ordered replay.
+Shared cabinets remain read-only offline, and registration, membership, permission,
+invitation, and hardware actions are never queued.
 The scanner rechecks camera permission and recreates its preview after returning
 to the foreground, clears stale camera failures, and offers an offline retry action.
 Registration links to public Privacy Policy and Terms of Use screens; opening a

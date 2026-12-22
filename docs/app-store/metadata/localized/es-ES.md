@@ -35,19 +35,19 @@ llaves,armario,préstamo,devolución,usuario,vencido,registro,inventario,escáne
 技术支持网址 / Support URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/support/es-es/
+https://uflow1013.github.io/uniclife-legal/support/es-es/
 ```
 
 隐私政策网址 / Privacy Policy URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/es-es/
+https://uflow1013.github.io/uniclife-legal/privacy/es-es/
 ```
 
 用户隐私选择网址 / User Privacy Choices URL (optional)
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy-choices/es-es/
+https://uflow1013.github.io/uniclife-legal/privacy-choices/es-es/
 ```
 
 营销网址 / Marketing URL：选填，可留空。
@@ -93,11 +93,11 @@ Se requiere un armario UnicLife compatible y una cuenta válida. Algunas funcion
 本地语言隐私政策 / Localized privacy policy
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/es-es/
+https://uflow1013.github.io/uniclife-legal/privacy/es-es/
 ```
 
 本地语言站外删号入口 / Localized account deletion
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/delete-account/es-es/
+https://uflow1013.github.io/uniclife-legal/delete-account/es-es/
 ```

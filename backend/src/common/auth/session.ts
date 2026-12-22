@@ -108,7 +108,8 @@ export async function issueSession(
     id: createEntityId('session'),
     userId,
     tokenHash: digestToken(token),
-    expiresAt,
+    // PostgreSQL infinity also passes the deployed server's expiry check during rollback.
+    expiresAt: expiresAt ?? 'infinity',
   });
   return { token, expiresAt };
 }

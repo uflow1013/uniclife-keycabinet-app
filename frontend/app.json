@@ -2,7 +2,7 @@
   "expo": {
     "name": "UnicLife",
     "slug": "keycabinet-app",
-    "version": "1.0.0",
+    "version": "1.1.2",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -19,6 +19,7 @@
     "ios": {
       "supportsTablet": false,
       "infoPlist": {
+        "CFBundleAllowMixedLocalizations": true,
         "CFBundleLocalizations": [
           "en-US",
           "en-GB",
@@ -33,6 +34,20 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "bundleIdentifier": "com.youliusteam.keycabinetapp"
+    },
+    "locales": {
+      "de": {
+        "ios": {
+          "NSCameraUsageDescription": "Erlaube UnicLife, Produkt-QR-Codes mit der Kamera zu scannen. Die Kamerabilder werden weder gespeichert noch hochgeladen.",
+          "NSPhotoLibraryUsageDescription": "Erlaube UnicLife den Fotozugriff, um ein Profilbild, einen QR-Code oder ein Bild für dein Feedback auszuwählen."
+        }
+      },
+      "fr": {
+        "ios": {
+          "NSCameraUsageDescription": "Autorisez UnicLife à scanner les codes QR de vos produits avec l’appareil photo. Les images de l’appareil photo ne sont ni conservées ni téléversées.",
+          "NSPhotoLibraryUsageDescription": "Autorisez UnicLife à accéder à vos photos pour choisir une photo de profil, lire un code QR ou joindre une image à votre commentaire."
+        }
+      }
     },
     "android": {
       "icon": "./src/assets/images/keycabinet_app_logo.png",
@@ -66,7 +81,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow UnicLife to choose a profile photo. The selected photo is stored only on this device and is not uploaded.",
+          "photosPermission": "Allow UnicLife to choose a profile photo, a QR code image, or an attachment for your feedback.",
           "cameraPermission": "Allow UnicLife to scan a product QR code. Camera frames are not stored or uploaded by this app.",
           "microphonePermission": false
         }
@@ -102,11 +117,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./src/assets/images/splash-icon.png",
+          "image": "./src/assets/images/keycabinet_app_logo.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#ffffff",
           "dark": {
+            "image": "./src/assets/images/keycabinet_app_logo.png",
             "backgroundColor": "#000000"
           }
         }
@@ -126,6 +142,10 @@
     },
     "extra": {
       "router": {},
+      "androidApkUpdates": {
+        "repository": "uflow1013/uniclife-keycabinet-app",
+        "downloadPage": "https://uflow1013.github.io/uniclife-keycabinet-app/android/"
+      },
       "eas": {
         "projectId": "aa160265-87d7-4d13-8ea8-c13bc69b6f26"
       }

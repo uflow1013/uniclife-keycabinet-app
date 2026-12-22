@@ -9,7 +9,7 @@ const svgPath = resolve(outputDirectory, 'uniclife-download-qr.svg');
 // The QR code points at the download landing page, not at a file. The page
 // decides what to offer (App Store / APK), so this code never needs reprinting.
 const downloadUrl = process.env.DOWNLOAD_PAGE_URL
-  || 'https://ytwl1013.github.io/uniclife-keycabinet-app/';
+  || 'https://uflow1013.github.io/uniclife-keycabinet-app/';
 
 mkdirSync(dirname(pngPath), { recursive: true });
 await QRCode.toFile(pngPath, downloadUrl, {

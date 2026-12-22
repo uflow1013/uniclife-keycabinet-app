@@ -35,19 +35,19 @@ clé,armoire,emprunt,retour,emprunteur,retard,historique,inventaire,scanner
 技术支持网址 / Support URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/support/fr/
+https://uflow1013.github.io/uniclife-legal/support/fr/
 ```
 
 隐私政策网址 / Privacy Policy URL
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/fr/
+https://uflow1013.github.io/uniclife-legal/privacy/fr/
 ```
 
 用户隐私选择网址 / User Privacy Choices URL (optional)
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy-choices/fr/
+https://uflow1013.github.io/uniclife-legal/privacy-choices/fr/
 ```
 
 营销网址 / Marketing URL：选填，可留空。
@@ -93,11 +93,11 @@ Une armoire UnicLife compatible et un compte valide sont nécessaires. Certaines
 本地语言隐私政策 / Localized privacy policy
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/privacy/fr/
+https://uflow1013.github.io/uniclife-legal/privacy/fr/
 ```
 
 本地语言站外删号入口 / Localized account deletion
 
 ```text
-https://ytwl1013.github.io/uniclife-legal/delete-account/fr/
+https://uflow1013.github.io/uniclife-legal/delete-account/fr/
 ```

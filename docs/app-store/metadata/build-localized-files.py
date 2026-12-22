@@ -7,7 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "copy-paste-required-fields.md"
 DEST = HERE / "localized"
-BASE = "https://ytwl1013.github.io/uniclife-legal"
+BASE = "https://uflow1013.github.io/uniclife-legal"
 LOCALES = {
     "English (United States)": ("en-US", ""),
     "English (United Kingdom)": ("en-GB", "en-gb"),
