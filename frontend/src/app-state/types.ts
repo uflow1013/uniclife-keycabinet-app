@@ -19,6 +19,8 @@ import type {
   WriteOptions,
 } from '@uniclife/shared';
 
+import type { ConflictResolution, OfflineConflict } from './offline-conflicts';
+
 export type {
   Cabinet,
   CabinetEvent,
@@ -86,8 +88,8 @@ export type AppActions = {
   refresh(): Promise<void>;
   refreshIfStale(input?: { staleAfterMs?: number }): Promise<void>;
   setOfflineMode(input: { enabled: boolean }): Promise<void>;
-  retryOfflineConflicts(): Promise<void>;
-  discardOfflineConflicts(): Promise<void>;
+  listOfflineConflicts(): Promise<OfflineConflict[]>;
+  resolveOfflineConflict(id: string, resolution: ConflictResolution): Promise<'resolved' | 'pending' | 'conflict' | 'stale'>;
   signIn(input: { email: string; password: string }): Promise<CurrentUserAccount>;
   register(input: RegisterRequest): Promise<CurrentUserAccount>;
   signOut(): Promise<void>;

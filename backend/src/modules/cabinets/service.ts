@@ -85,6 +85,7 @@ export async function touchCabinet(
   executor: DbExecutor,
   cabinetId: string,
   expectedVersion?: number,
+  eventCount: 1 | 2 = 1,
 ) {
   const conditions = [eq(cabinets.id, cabinetId)];
   if (expectedVersion !== undefined) {
@@ -93,7 +94,7 @@ export async function touchCabinet(
   const [updated] = await executor
     .update(cabinets)
     .set({
-      version: sql`${cabinets.version} + 1`,
+      version: sql`${cabinets.version} + ${eventCount}`,
       lastSyncedAt: new Date().toISOString(),
     })
     .where(and(...conditions))

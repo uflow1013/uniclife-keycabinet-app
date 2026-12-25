@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Keyboard, ScrollView, View } from 'react-native';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 
@@ -7,17 +7,15 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText } from '@/components/ui/app-text';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { isExpectedReturnAfter } from '@/components/ui/date-time';
-import { CheckoutKeyboardAccessories } from '@/features/cabinet-prototype/components/checkout-keyboard-accessory';
 import { PrototypeEventList } from '@/features/cabinet-prototype/components/event-list';
-import { usePrototypeDialog } from '@/features/cabinet-prototype/components/prototype-dialog';
+import { KeyFormLayout } from '@/features/cabinet-prototype/components/key-form-layout';
 import { ActionButton, FilterChip, FormField, ScreenHeader, SectionCard, SectionTitle, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
+import { useCheckoutSubmission } from '@/features/cabinet-prototype/use-checkout-submission';
 import { usePrototypeApp } from '@/features/cabinet-prototype/use-prototype-app';
 import { TranslationKey, useTranslation } from '@/i18n';
 
 const trKey = (key: string) => key as TranslationKey;
 const quickReturnOptions = [1, 3, 7] as const;
-const borrowerNameKeyboardAccessoryId = 'checkout-borrower-name-actions';
-const borrowerContactKeyboardAccessoryId = 'checkout-borrower-contact-actions';
 type QuickReturnDays = (typeof quickReturnOptions)[number];
 
 export default function CheckOutKeyRoute() {
@@ -29,32 +27,16 @@ export default function CheckOutKeyRoute() {
   const cabinet = app.cabinets.find((candidate) => candidate.id === cabinetId);
   const key = app.keys.find((candidate) => candidate.id === keyId && candidate.cabinetId === cabinetId);
   const offlineActionsBlocked = app.isOffline && !app.offlineKeyWorkCabinetIds.includes(cabinetId);
-  const defaultCheckedOutAt = useMemo(() => {
-    const now = new Date();
-    now.setSeconds(0, 0);
-    return now.toISOString();
-  }, []);
   const [borrowerName, setBorrowerName] = useState('');
   const [borrowerContact, setBorrowerContact] = useState('');
-  const [checkedOutAt, setCheckedOutAt] = useState(defaultCheckedOutAt);
+  const [checkedOutAt, setCheckedOutAt] = useState(() => new Date().toISOString());
   const [expectedReturnAt, setExpectedReturnAt] = useState<string>();
   const [quickReturnDays, setQuickReturnDays] = useState<QuickReturnDays>();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const confirmation = usePrototypeDialog();
+  const { state: checkout, submit: submitCheckout, reset } = useCheckoutSubmission(app, cabinetId, keyId);
 
-  useEffect(() => {
-    if (process.env.EXPO_OS === 'ios') return;
-    const showSubscription = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
-    const hideSubscription = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
-    return () => {
-      showSubscription.remove();
-      hideSubscription.remove();
-    };
-  }, []);
-
-  if (!cabinet || !key || key.status !== 'available') {
+  // A refresh can mark this key as checked out before the write promise resolves.
+  if (checkout.status !== 'idle' || !cabinet || !key || key.status !== 'available') {
     return (
       <SafeAreaView className="flex-1 bg-background">
         <ScrollView
@@ -64,8 +46,25 @@ export default function CheckOutKeyRoute() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <ScreenHeader onBack={() => router.back()} title={t(trKey('loan.checkOutTitle'))} />
-          <StatePanel description={t(trKey('loan.unavailableDescription'))} icon="key" title={t(trKey('loan.unavailableTitle'))} />
-          {confirmation.dialog}
+          {checkout.status === 'submitting' ? (
+            <StatePanel loading title={t('loan.submitting')} description={t('loan.submittingDescription')} />
+          ) : checkout.status === 'success' ? (
+            <StatePanel
+              icon="check"
+              title={t('loan.checkedOutTitle')}
+              description={t('loan.checkedOutDescription')}
+              action={<ActionButton label={t('loan.done')} onPress={() => router.back()} />}
+            />
+          ) : checkout.status === 'failed' ? (
+            <StatePanel
+              icon="error"
+              title={t('loan.actionFailedTitle')}
+              description={t(checkout.description)}
+              action={<ActionButton label={t('loan.done')} onPress={reset} />}
+            />
+          ) : (
+            <StatePanel icon="key" title={t('loan.unavailableTitle')} description={t('loan.unavailableDescription')} />
+          )}
         </ScrollView>
       </SafeAreaView>
     );
@@ -85,35 +84,15 @@ export default function CheckOutKeyRoute() {
     return Object.keys(next).length === 0;
   };
 
-  const submit = async () => {
-    if (!validate()) return;
+  const submit = () => {
+    if (offlineActionsBlocked || !validate()) return;
     Keyboard.dismiss();
-    setBusy(true);
-    try {
-      await app.checkoutKey({
-        cabinetId,
-        keyId,
-        borrowerName: borrowerName.trim(),
-        borrowerContact: borrowerContact.trim() || undefined,
-        checkedOutAt: new Date(checkedOutAt).toISOString(),
-        expectedReturnAt: expectedReturnAt ? new Date(expectedReturnAt).toISOString() : undefined,
-      });
-      await confirmation.present({
-        title: t(trKey('loan.checkedOutTitle')),
-        description: t(trKey('loan.checkedOutDescription')),
-        confirmLabel: t(trKey('loan.done')),
-      });
-      router.back();
-    } catch {
-      await confirmation.present({
-        title: t(trKey('loan.actionFailedTitle')),
-        description: t(trKey('loan.actionFailedDescription')),
-        confirmLabel: t(trKey('loan.done')),
-        tone: 'danger',
-      });
-    } finally {
-      setBusy(false);
-    }
+    submitCheckout({
+      borrowerName: borrowerName.trim(),
+      borrowerContact: borrowerContact.trim() || undefined,
+      checkedOutAt: new Date(checkedOutAt).toISOString(),
+      expectedReturnAt: expectedReturnAt ? new Date(expectedReturnAt).toISOString() : undefined,
+    });
   };
 
   const updateCheckedOutAt = (value: string) => {
@@ -129,7 +108,11 @@ export default function CheckOutKeyRoute() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
+    <KeyFormLayout
+      icon="checkOut"
+      label={t('loan.confirmCheckout')}
+      offlineActionsBlocked={offlineActionsBlocked}
+      onSubmit={submit}>
       <View className="border-b border-line bg-background">
         <View className="mx-auto w-full max-w-content px-screen py-3">
           <ScreenHeader
@@ -151,7 +134,6 @@ export default function CheckOutKeyRoute() {
 
       <View className="mx-auto min-w-0 w-full max-w-content flex-1 px-screen pb-screen pt-screen">
         <ScrollView
-          automaticallyAdjustKeyboardInsets
           className="min-w-0 flex-1"
           contentContainerClassName="gap-4 pb-4"
           contentInsetAdjustmentBehavior="never"
@@ -168,14 +150,12 @@ export default function CheckOutKeyRoute() {
           <SectionCard>
             <FormField
               error={errors.borrowerName}
-              inputAccessoryViewID={borrowerNameKeyboardAccessoryId}
               label={t(trKey('loan.borrowerName'))}
               onChangeText={(value) => { setBorrowerName(value); setErrors((current) => ({ ...current, borrowerName: '' })); }}
               placeholder={t(trKey('loan.borrowerNamePlaceholder'))}
               value={borrowerName}
             />
             <FormField
-              inputAccessoryViewID={borrowerContactKeyboardAccessoryId}
               label={t(trKey('loan.borrowerContactOptional'))}
               onChangeText={setBorrowerContact}
               placeholder={t(trKey('loan.borrowerContactPlaceholder'))}
@@ -228,31 +208,8 @@ export default function CheckOutKeyRoute() {
             <PrototypeEventList emptyLabel={t(trKey('key.historyEmpty'))} events={history} />
           </SectionCard>
         </ScrollView>
-        {confirmation.dialog}
       </View>
-
-      <CheckoutKeyboardAccessories
-        disabled={busy || offlineActionsBlocked}
-        label={busy ? t(trKey('loan.submitting')) : t(trKey('loan.confirmCheckout'))}
-        nativeIDs={[borrowerNameKeyboardAccessoryId, borrowerContactKeyboardAccessoryId]}
-        onPress={() => void submit()}
-      />
-
-      <SafeAreaView className="border-t border-line bg-background" edges={['bottom']}>
-        <View className={`mx-auto w-full max-w-content gap-2 px-screen ${keyboardVisible ? 'items-end py-2' : 'pt-3'}`}>
-          {offlineActionsBlocked ? (
-            <AppText variant="caption" tone="muted">{t('common.offlineSharedReadOnly')}</AppText>
-          ) : null}
-          <ActionButton
-            compact={keyboardVisible}
-            disabled={busy || offlineActionsBlocked}
-            icon="checkOut"
-            label={busy ? t(trKey('loan.submitting')) : t(trKey('loan.confirmCheckout'))}
-            onPress={() => void submit()}
-          />
-        </View>
-      </SafeAreaView>
-    </SafeAreaView>
+    </KeyFormLayout>
   );
 }
 
