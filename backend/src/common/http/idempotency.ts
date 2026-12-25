@@ -40,66 +40,64 @@ export async function executeIdempotent<T>(
       return action(transaction);
     }
 
-    const now = new Date().toISOString();
-    await transaction
-      .delete(idempotencyRecords)
-      .where(
-        and(
-          eq(idempotencyRecords.actorId, input.actorId),
-          eq(idempotencyRecords.operation, input.operation),
-          eq(idempotencyRecords.requestId, input.requestId),
-          lt(idempotencyRecords.expiresAt, now),
-          input.retainSuccessfulResult
-            ? notBetween(idempotencyRecords.statusCode, 200, 299)
-            : undefined,
-        ),
-      );
-
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    const claimed = await transaction
-      .insert(idempotencyRecords)
-      .values({
-        actorId: input.actorId,
-        operation: input.operation,
-        requestId: input.requestId,
-        statusCode: 0,
-        responseBody: null,
-        expiresAt,
-      })
-      .onConflictDoNothing()
-      .returning({ requestId: idempotencyRecords.requestId });
-
-    if (claimed.length === 0) {
-      const [existing] = await transaction
-        .select()
-        .from(idempotencyRecords)
-        .where(
-          and(
-            eq(idempotencyRecords.actorId, input.actorId),
-            eq(idempotencyRecords.operation, input.operation),
-            eq(idempotencyRecords.requestId, input.requestId),
-          ),
-        )
-        .limit(1);
-      if (!existing || existing.statusCode === 0) {
-        throw new AppError(409, 'REQUEST_IN_PROGRESS', '相同请求正在处理中');
-      }
-      const response = existing.responseBody as T;
+    const receipt = await claimRequest(transaction, { ...input, requestId: input.requestId });
+    if (receipt.replayed) {
+      const response = receipt.response as T;
       await validateReplay?.(transaction, response);
       return response;
     }
 
     const result = await action(transaction);
-    await transaction
-      .update(idempotencyRecords)
-      .set({ statusCode: input.statusCode ?? 200, responseBody: result })
-      .where(
-        and(
-          eq(idempotencyRecords.actorId, input.actorId),
-          eq(idempotencyRecords.operation, input.operation),
-          eq(idempotencyRecords.requestId, input.requestId),
-        ),
-      );
+    await receipt.save(result);
     return result;
   });
+}
+
+// Composite writes must claim all original request IDs before acquiring cabinet locks.
+// A claimed response is saved in the same transaction as its business changes.
+export async function claimRequest(
+  transaction: AppTransaction,
+  input: IdempotencyInput & { requestId: string },
+) {
+  const identity = and(
+    eq(idempotencyRecords.actorId, input.actorId),
+    eq(idempotencyRecords.operation, input.operation),
+    eq(idempotencyRecords.requestId, input.requestId),
+  );
+  const now = new Date().toISOString();
+  await transaction.delete(idempotencyRecords).where(and(
+    identity,
+    lt(idempotencyRecords.expiresAt, now),
+    input.retainSuccessfulResult ? notBetween(idempotencyRecords.statusCode, 200, 299) : undefined,
+  ));
+
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const claimed = await transaction
+    .insert(idempotencyRecords)
+    .values({
+      actorId: input.actorId,
+      operation: input.operation,
+      requestId: input.requestId,
+      statusCode: 0,
+      responseBody: null,
+      expiresAt,
+    })
+    .onConflictDoNothing()
+    .returning({ requestId: idempotencyRecords.requestId });
+
+  if (!claimed.length) {
+    const [existing] = await transaction.select().from(idempotencyRecords).where(identity).limit(1);
+    if (!existing || existing.statusCode === 0) {
+      throw new AppError(409, 'REQUEST_IN_PROGRESS', '相同请求正在处理中');
+    }
+    return { replayed: true as const, response: existing.responseBody };
+  }
+  return {
+    replayed: false as const,
+    async save(responseBody: unknown) {
+      await transaction.update(idempotencyRecords)
+        .set({ statusCode: input.statusCode ?? 200, responseBody })
+        .where(identity);
+    },
+  };
 }

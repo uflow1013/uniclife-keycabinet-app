@@ -9,6 +9,8 @@ import {
   keySchema,
   keySlotSchema,
   loanSchema,
+  loanTimeCorrectionSchema,
+  loanTimeOverlapSchema,
   productQrSchema,
   productSkuSchema,
   userAccountSchema,
@@ -20,6 +22,8 @@ import {
   type CheckoutKeyRequest,
   type AddKeyRequest,
   type FeedbackThreadSummary,
+  type LoanTimeCorrection,
+  type LoanTimeOverlap,
   type ReturnKeyRequest,
   type UpdateKeyRequest,
   type WriteOptions,
@@ -59,8 +63,9 @@ export type OfflineOperation = {
   baseCabinetVersion: number;
   status: OfflineOperationStatus;
   conflictCode?: string;
+  baseFields?: { name: string; note?: string };
 } & (
-  | { type: 'checkout'; keyId: string; input: CheckoutKeyRequest }
+  | { type: 'checkout'; keyId: string; input: CheckoutKeyRequest; correction?: LoanTimeCorrection; overlap?: LoanTimeOverlap }
   | { type: 'return'; keyId: string; input: ReturnKeyRequest }
   | { type: 'update_key'; keyId: string; input: UpdateKeyRequest }
   | { type: 'add_key'; input: OfflineAddKeyRequest }
@@ -95,6 +100,7 @@ const operationBaseSchema = z.object({
   baseCabinetVersion: z.number().int().nonnegative(),
   status: z.enum(['pending', 'conflict']),
   conflictCode: z.string().min(1).max(128).optional(),
+  baseFields: z.object({ name: z.string(), note: z.string().optional() }).optional(),
 });
 
 const operationSchema = z.discriminatedUnion('type', [
@@ -102,6 +108,8 @@ const operationSchema = z.discriminatedUnion('type', [
     type: z.literal('checkout'),
     keyId: z.string().min(1).max(128),
     input: checkoutKeyRequestSchema,
+    correction: loanTimeCorrectionSchema.optional(),
+    overlap: loanTimeOverlapSchema.optional(),
   }),
   operationBaseSchema.extend({
     type: z.literal('return'),

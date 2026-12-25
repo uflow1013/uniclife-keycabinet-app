@@ -48,7 +48,10 @@ import {
 import { uniqueById } from './collections';
 import { applyConfirmedKeyWrite, replaceCabinetProjection, type ConfirmedKeyWrite } from './confirmed-key-write';
 import { isOfflineWriteAllowed } from './offline-policy';
-import { localKeyId, localLoanId, replayOfflineOperations } from './offline-replay';
+import {
+  blocksOperation, conflictRoots, describeConflicts, localKeyId, localLoanId, pairedReturn, resolveConflict,
+} from './offline-conflicts';
+import { replayOfflineOperations, shouldReplay } from './offline-replay';
 import { AppSelectors, createAppSelectors } from './selectors';
 import type {
   AddKeyRequest,
@@ -76,7 +79,6 @@ export type AppContextValue = {
 };
 
 type RefreshOptions = {
-  retryConflicts?: boolean;
   leaveOfflineMode?: boolean;
 };
 
@@ -148,7 +150,8 @@ function applyOfflineOperation(
   event?: CabinetEvent;
   cabinet?: AppState['cabinets'][number];
 } {
-  const occurredAt = operation.createdAt;
+  const occurredAt = operation.type === 'checkout' ? operation.input.checkedOutAt ?? operation.createdAt
+    : operation.type === 'return' ? operation.input.returnedAt ?? operation.createdAt : operation.createdAt;
   if (operation.type === 'add_key') {
     const slot = state.slots.find((candidate) => candidate.id === operation.input.slotId);
     if (!slot || slot.cabinetId !== operation.cabinetId) {
@@ -358,19 +361,19 @@ function applyOfflineOperation(
 }
 
 function projectPendingChanges(state: AppState, outbox: OfflineOperation[]): AppState {
-  const blockedCabinets = new Set<string>();
+  const blocked: OfflineOperation[] = [];
   let projected = state;
   for (const operation of outbox) {
-    if (blockedCabinets.has(operation.cabinetId)) continue;
+    if (blocked.some(item => blocksOperation(item, operation))) continue;
     if (operation.status === 'conflict' || (operation.type === 'return' && !operation.input.loanId)) {
-      blockedCabinets.add(operation.cabinetId);
+      blocked.push(operation);
       continue;
     }
     try {
       projected = applyOfflineOperation(projected, operation).state;
     } catch {
       // Refresh can arrive before the server accepts a pending change. Keep it queued.
-      blockedCabinets.add(operation.cabinetId);
+      blocked.push(operation);
     }
   }
   return projected;
@@ -393,6 +396,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const refreshQueueRef = useRef<Promise<void>>(Promise.resolve());
   const offlineStorageQueueRef = useRef<Promise<void>>(Promise.resolve());
   const offlineSyncPromiseRef = useRef<Promise<unknown> | null>(null);
+  const recoveringIds = useRef(new Set<string>());
   const resetPreviewCodes = useRef(new Map<string, string>());
   const locallyReadSupportAtRef = useRef(new Map<string, string>());
 
@@ -440,7 +444,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     offlineModeRef.current = offlineMode;
     const workspaceRefreshing = options.refreshCached === true && !offlineMode;
     const offlinePendingCount = outbox.filter((operation) => operation.status === 'pending').length;
-    const offlineConflictCount = outbox.filter((operation) => operation.status === 'conflict').length;
+    const offlineConflictCount = conflictRoots(outbox).length;
     updateState((current) => {
       const base = current.currentUserId === user.id ? current : emptyState();
       const restored = snapshot ? stateFromOfflineSnapshot(base, snapshot) : base;
@@ -620,7 +624,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         offlineOverrideRef.current = false;
       }
       const persistedPendingCount = persistedOutbox.filter((operation) => operation.status === 'pending').length;
-      const persistedConflictCount = persistedOutbox.filter((operation) => operation.status === 'conflict').length;
+      const persistedConflictCount = conflictRoots(persistedOutbox).length;
       const current = stateRef.current;
       const serverState: AppState = {
         hydrated: true,
@@ -746,7 +750,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         workspaceRefreshing: !options.connectionFailed && latest.workspaceRefreshing,
         offlineSyncStatus: latest.offlineSyncStatus,
         offlinePendingCount: nextOutbox.filter((candidate) => candidate.status === 'pending').length,
-        offlineConflictCount: nextOutbox.filter((candidate) => candidate.status === 'conflict').length,
+        offlineConflictCount: conflictRoots(nextOutbox).length,
         offlineRetryPending: true,
         now: new Date().toISOString(),
       };
@@ -759,22 +763,24 @@ export function AppProvider({ children }: PropsWithChildren) {
   const flushOfflineQueue = useCallback(async (
     token: string,
     userId: string,
-    retryConflicts = false,
     canRequest?: () => boolean,
+    onlyId?: string,
   ): Promise<unknown> => {
     const canFlush = () => tokenRef.current === token && (canRequest?.() ?? !offlineModeRef.current);
-    const activeSync = offlineSyncPromiseRef.current;
-    if (activeSync) {
-      const retryError = await activeSync;
-      if (!retryConflicts) return retryError;
-    }
+    if (offlineSyncPromiseRef.current) return offlineSyncPromiseRef.current;
     if (!canFlush()) return;
 
     const operation = (async () => {
-      const [outbox, snapshot] = await withOfflineStorage(() => Promise.all([
-        loadOfflineOutbox(userId),
-        loadOfflineWorkspaceSnapshot(userId),
-      ]));
+      const [outbox, snapshot] = await withOfflineStorage(async () => {
+        const [all, snapshot] = await Promise.all([
+          loadOfflineOutbox(userId),
+          loadOfflineWorkspaceSnapshot(userId),
+        ]);
+        const items = all.filter(op => op.actorUserId === userId);
+        recoveringIds.current = new Set(items.filter(op => op.status === 'conflict' &&
+          (!onlyId || onlyId === op.id) && shouldReplay(op)).map(op => op.id));
+        return [items, snapshot] as const;
+      });
       if (!canFlush()) return;
       const legacyReturnLoanIds = new Map<string, string>();
       for (const event of snapshot?.events ?? []) {
@@ -783,38 +789,41 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
       }
 
-      const replayedIds = new Set(outbox.map(({ id }) => id));
+      let previous = new Map(outbox.map(op => [op.id, op]));
       if (outbox.some(({ status }) => status === 'pending')) {
         updateState((current) => ({ ...current, offlineSyncStatus: 'syncing' }));
       }
       const result = await replayOfflineOperations({
         operations: outbox,
+        onlyId,
         api: backendApi,
         token,
-        retryConflicts,
         shouldContinue: canFlush,
         legacyReturnLoanIds,
         persist: (remaining) => withOfflineStorage(async () => {
           if (tokenRef.current !== token) throw new ApiError(401, 'SESSION_EXPIRED', '登录已失效');
-          // Writes queued while a request was in flight belong to the next replay pass.
+          // Merge only this pass's changes. A local resolution or a new write
+          // on another key may have been saved while a request was in flight.
           const running = new Map(remaining.map((pending) => [pending.id, pending]));
           const latest = await loadOfflineOutbox(userId);
           const next = latest.flatMap((pending) => {
-            if (!replayedIds.has(pending.id)) return [pending];
             const replacement = running.get(pending.id);
+            if (!previous.has(pending.id) || previous.get(pending.id) === replacement) return [pending];
             return replacement ? [replacement] : [];
           });
           await saveOfflineOutbox(userId, next);
+          previous = running;
         }),
       });
       await withOfflineStorage(async () => {
         if (tokenRef.current !== token) return;
         const latest = await loadOfflineOutbox(userId);
-        const conflictCount = latest.filter(({ status }) => status === 'conflict').length;
-        const hasNewWrites = latest.some(({ id }) => !replayedIds.has(id));
+        const conflictCount = conflictRoots(latest).length;
+        const hasNewWrites = latest.some(op => op.actorUserId === userId && op.status === 'pending' &&
+          (onlyId !== undefined || previous.get(op.id)?.status !== 'pending'));
         updateState((current) => ({
           ...current,
-          offlinePendingCount: latest.length - conflictCount,
+          offlinePendingCount: latest.filter(op => op.status === 'pending').length,
           offlineConflictCount: conflictCount,
           offlineRetryPending: result.retryPending || hasNewWrites,
           offlineSyncStatus: conflictCount > 0 ? 'conflict' : result.hadProgress && latest.length === 0 ? 'success' : 'idle',
@@ -826,7 +835,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     try {
       return await operation;
     } finally {
-      if (offlineSyncPromiseRef.current === operation) offlineSyncPromiseRef.current = null;
+      if (offlineSyncPromiseRef.current === operation) {
+        offlineSyncPromiseRef.current = null;
+        recoveringIds.current.clear();
+      }
     }
   }, [updateState, withOfflineStorage]);
 
@@ -840,7 +852,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     try {
       const { user } = await backendApi.session(token);
       if (!canRequest()) return;
-      const retryError = await flushOfflineQueue(token, user.id, options.retryConflicts, canRequest);
+      const retryError = await flushOfflineQueue(token, user.id, canRequest);
       if (!canRequest()) return;
       if (options.leaveOfflineMode && retryError !== undefined) throw retryError;
       await loadWorkspace(token, await withLocalProfileAvatar(user), {
@@ -1025,7 +1037,7 @@ export function AppProvider({ children }: PropsWithChildren) {
               await restoreOfflineWorkspace(currentUser, token, { canRestore, refreshCached: true });
             }
             if (!canRestore() || offlineModeRef.current) return;
-            await flushOfflineQueue(token, user.id, false, canRestore);
+            await flushOfflineQueue(token, user.id, canRestore);
             await loadWorkspace(token, currentUser, { canRequest: canRestore });
           } catch (error) {
             if (!canRestore()) return;
@@ -1127,32 +1139,78 @@ export function AppProvider({ children }: PropsWithChildren) {
         throw error;
       }
     },
-    async retryOfflineConflicts() {
-      await refresh({ retryConflicts: true });
-    },
-    async discardOfflineConflicts() {
+    async listOfflineConflicts() {
       const userId = stateRef.current.currentUserId;
-      if (!userId) return;
-      await offlineSyncPromiseRef.current;
-      await withOfflineStorage(async () => {
-        if (stateRef.current.currentUserId !== userId) return;
+      if (!userId) return [];
+      return withOfflineStorage(async () => {
         const outbox = await loadOfflineOutbox(userId);
-        const remaining = outbox.filter((operation) => operation.status !== 'conflict');
-        if (remaining.length === outbox.length) return;
-        await saveOfflineOutbox(userId, remaining);
-        const serverSnapshot = await loadOfflineServerWorkspaceSnapshot(userId).catch(() => null);
         const current = stateRef.current;
+        if (current.currentUserId !== userId) return [];
+        return describeConflicts(outbox.filter(op => op.actorUserId === userId), current);
+      });
+    },
+    async resolveOfflineConflict(id, resolution) {
+      const token = tokenRef.current;
+      const userId = stateRef.current.currentUserId;
+      if (!token || !userId) return 'stale';
+      const isCurrent = () => tokenRef.current === token && stateRef.current.currentUserId === userId;
+      const saved = await withOfflineStorage(async () => {
+        const outbox = await loadOfflineOutbox(userId);
+        const selected = outbox.find(op => op.id === id);
+        if (!isCurrent() || !selected || selected.actorUserId !== userId || recoveringIds.current.has(id)) return false;
+        const next = resolveConflict(outbox, id, resolution, stateRef.current);
+        if (!next) return false;
+        const returned = pairedReturn(selected, next);
+        const remaining = next.map(op => op.id === id || op === returned ? validateOfflineOperation(op) : op);
+        const snapshot = await loadOfflineServerWorkspaceSnapshot(userId).catch(() => null);
+        if (!isCurrent()) return false;
+        await saveOfflineOutbox(userId, remaining);
+        if (!isCurrent()) return false;
+        const current = stateRef.current;
+        const conflictCount = conflictRoots(remaining).length;
+        const pendingCount = remaining.filter(op => op.status === 'pending').length;
+        const projected = snapshot?.currentUserId === userId && snapshot.cabinets.some(c => c.id === selected.cabinetId)
+          ? replaceCabinetProjection(current, projectPendingChanges(stateFromOfflineSnapshot(current, snapshot), remaining), selected.cabinetId)
+          : current;
         const nextState: AppState = {
-          ...(serverSnapshot ? projectPendingChanges(stateFromOfflineSnapshot(current, serverSnapshot), remaining) : current),
-          offlinePendingCount: remaining.length,
-          offlineConflictCount: 0,
-          offlineSyncStatus: 'idle',
+          ...projected,
+          offlinePendingCount: pendingCount,
+          offlineConflictCount: conflictCount,
+          offlineRetryPending: pendingCount > 0,
+          offlineSyncStatus: conflictCount ? 'conflict' : 'idle',
           now: new Date().toISOString(),
         };
         updateState(() => nextState);
         await persistOfflineSnapshot(nextState, userId);
+        return true;
       });
-      await refresh().catch(() => undefined);
+      if (!saved || !isCurrent()) return 'stale';
+      const canSend = () => isCurrent() && !offlineModeRef.current && !offlineOverrideRef.current;
+      if (!canSend() || resolution.type === 'discard' || offlineSyncPromiseRef.current) {
+        if (canSend()) void refresh().catch(() => undefined);
+        return resolution.type === 'discard' ? 'resolved' : 'pending';
+      }
+
+      // Wait for just this receipt, never for a full workspace reload. The durable
+      // pending operation can finish in the background on a slow connection.
+      const send = async () => {
+        try {
+          const error = await flushOfflineQueue(token, userId, canSend, id);
+          if (!isCurrent()) return 'stale' as const;
+          if (error) return 'pending' as const;
+          const latest = await withOfflineStorage(() => loadOfflineOutbox(userId));
+          if (!isCurrent()) return 'stale' as const;
+          const status = latest.find(op => op.id === id)?.status;
+          if (canSend()) void refresh().catch(() => undefined);
+          return status ?? 'resolved' as const;
+        } catch (error) {
+          if (isCurrent()) await handleAuthorizedError(error);
+          return 'stale' as const;
+        }
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const slow = new Promise<'pending'>(resolve => { timer = setTimeout(() => resolve('pending'), 1500); });
+      return Promise.race([send(), slow]).finally(() => clearTimeout(timer));
     },
     async signIn(input) {
       const authAttempt = ++explicitAuthAttemptRef.current;
@@ -1175,7 +1233,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       const loadSignedInWorkspace = async () => {
         if (!canRequest()) return;
         try {
-          await flushOfflineQueue(token, user.id, false, canRequest);
+          await flushOfflineQueue(token, user.id, canRequest);
           await loadWorkspace(token, user, { canRequest });
         } catch (error) {
           if (canRequest()) {
@@ -1487,6 +1545,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           baseCabinetVersion: cabinet.version,
           status: 'pending',
           type: 'rename_cabinet',
+          baseFields: { name: cabinet.name },
           input: offlineInput,
         });
         return applied.cabinet!;
@@ -1511,6 +1570,7 @@ export function AppProvider({ children }: PropsWithChildren) {
             baseCabinetVersion: cabinet.version,
             status: 'pending',
             type: 'rename_cabinet',
+            baseFields: { name: cabinet.name },
             input: offlineInput,
           });
           return applied.cabinet!;
@@ -1675,6 +1735,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           baseCabinetVersion: cabinet.version,
           status: 'pending',
           type: 'update_key',
+          baseFields: { name: key.name, note: key.note },
           keyId,
           input: offlineInput,
         });
@@ -1695,6 +1756,7 @@ export function AppProvider({ children }: PropsWithChildren) {
             baseCabinetVersion: cabinet.version,
             status: 'pending',
             type: 'update_key',
+            baseFields: { name: key.name, note: key.note },
             keyId,
             input: offlineInput,
           });
@@ -1729,6 +1791,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           baseCabinetVersion: cabinet.version,
           status: 'pending',
           type: 'delete_key',
+          baseFields: { name: key.name, note: key.note },
           keyId,
           input: offlineInput,
         });
@@ -1748,6 +1811,7 @@ export function AppProvider({ children }: PropsWithChildren) {
             baseCabinetVersion: cabinet.version,
             status: 'pending',
             type: 'delete_key',
+            baseFields: { name: key.name, note: key.note },
             keyId,
             input: offlineInput,
           });
