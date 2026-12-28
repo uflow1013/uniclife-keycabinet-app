@@ -40,6 +40,7 @@ const accountRoutes = {
   privacy: '/(details)/account/privacy' as Href,
   security: '/(details)/account/security' as Href,
   terms: '/(details)/account/terms' as Href,
+  updates: '/(details)/account/updates' as Href,
 };
 
 export function AccountScreen() {
@@ -174,6 +175,12 @@ export function AccountScreen() {
           icon="settings"
           label={t('account.languageTitle')}
           onPress={() => setLanguageOpen(true)}
+        />
+        <SettingsAction
+          detail={t('account.updates.description')}
+          icon="download"
+          label={t('account.updates.title')}
+          onPress={() => router.push(accountRoutes.updates)}
         />
       </AccountSection>
 
