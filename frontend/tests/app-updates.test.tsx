@@ -3,7 +3,7 @@ import * as Updates from 'expo-updates';
 
 import UpdatesRoute from '@/app/(details)/account/updates';
 import { useAppUpdates } from '@/features/app-refresh/use-app-updates';
-import { I18nProvider } from '@/i18n';
+import { formatLocalizedDateTime, I18nProvider } from '@/i18n';
 import { zhCN } from '@/i18n/translations/zh-cn';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -67,14 +67,19 @@ it('shows the running version and waits for an explicit download and restart', a
   download.mockResolvedValue({ isNew: true, isRollBackToEmbedded: false, manifest: { id: 'new' } });
   const page = await render(route());
   expect(page.getByText('1.2.2')).toBeTruthy();
-  expect(page.getByText(labels.publishedAt)).toBeTruthy();
+  const updatedAt = formatLocalizedDateTime('zh-CN', running.createdAt);
+  expect(page.getByText(labels.updatedAt)).toBeTruthy();
+  expect(page.getByText(updatedAt)).toBeTruthy();
+  expect(page.queryByText(running.updateId)).toBeNull();
+  expect(page.queryByText('热更新 ID')).toBeNull();
   expect(page.getByText(labels.idle)).toBeTruthy();
   await fireEvent.press(page.getByTestId('updates-action'));
   expect(page.getByText(labels.available)).toBeTruthy();
   expect(download).not.toHaveBeenCalled();
   await fireEvent.press(page.getByText(labels.download));
   expect(page.getByText(labels.ready)).toBeTruthy();
-  expect(page.getByText('running-update')).toBeTruthy();
+  expect(page.getByText(updatedAt)).toBeTruthy();
+  expect(page.queryByText(running.updateId)).toBeNull();
   expect(reload).not.toHaveBeenCalled();
   await fireEvent.press(page.getByText(labels.restart));
   expect(reload).toHaveBeenCalledTimes(1);
@@ -168,9 +173,18 @@ it('never calls a previously failed build up to date', async () => {
 it('identifies an emergency embedded launch and does not display its internal ID as a hot update', async () => {
   native({ currentlyRunning: { ...running, isEmergencyLaunch: true, isEmbeddedLaunch: true } });
   const page = await render(route());
-  expect(page.getByText(labels.embedded)).toBeTruthy();
+  expect(page.getByText(formatLocalizedDateTime('zh-CN', running.createdAt))).toBeTruthy();
   expect(page.getByText(labels.launchFailed)).toBeTruthy();
-  expect(page.queryByText('running-update')).toBeNull();
+  expect(page.queryByText(running.updateId)).toBeNull();
+});
+
+it('omits the update time when unavailable and never substitutes the last check time', async () => {
+  native({ currentlyRunning: { ...running, createdAt: undefined }, lastCheckForUpdateTimeSinceRestart: new Date() });
+  const page = await render(route());
+  expect(page.getByText('1.2.2')).toBeTruthy();
+  expect(page.getByText(labels.lastChecked)).toBeTruthy();
+  expect(page.queryByText(labels.updatedAt)).toBeNull();
+  expect(page.queryByText(running.updateId)).toBeNull();
 });
 
 it('explains disabled updates without showing an unusable action', async () => {
