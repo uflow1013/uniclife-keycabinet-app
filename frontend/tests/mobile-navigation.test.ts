@@ -215,12 +215,15 @@ describe('simplified mobile navigation architecture', () => {
     expect(layout).toContain('<Stack.Screen name="account/feedback/[feedbackId]"');
     expect(layout).toContain('<Stack.Screen name="account/profile"');
     expect(layout).toContain('<Stack.Screen name="account/security"');
+    expect(layout).toContain('<Stack.Screen name="account/updates"');
     expect(layout).toContain('<Stack.Screen name="account/change-email"');
     expect(notifications).toContain("type NotificationTab = 'unread' | 'read'");
     expect(account).toContain("title={t('account.personalAccountTitle')}");
     expect(account).toContain('accountRoutes.security');
     expect(account).toContain('accountRoutes.profile');
     expect(account).toContain("title={t('account.appSettingsTitle')}");
+    expect(account).toContain("label={t('account.updates.title')}");
+    expect(account).toContain('router.push(accountRoutes.updates)');
     expect(account).toContain("title={t('account.serviceSupportTitle')}");
     expect(account).toContain('accountRoutes.contactSupport');
     expect(account).toContain('testID="support-email-modal"');
