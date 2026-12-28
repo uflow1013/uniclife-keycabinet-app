@@ -76,6 +76,16 @@ describe('eleven-region localisation', () => {
     expect(resolveLocale('sv-SE', 'sv')).toBe('en-US');
   });
 
+  it('names the actual Settings tab and invitation action in the last guide step', () => {
+    for (const locale of supportedLocales) {
+      const { home, cabinet, cabinetInvite } = catalog[locale];
+      const step = home.guide.steps[3];
+      expect(step.title).toBe(cabinetInvite.title);
+      expect(step.description).toContain(cabinet.segment.settings);
+      expect(step.description).toContain(cabinetInvite.generate);
+    }
+  });
+
   it('does not throw when an API date is missing or malformed', () => {
     expect(formatLocalizedDateTime('zh-CN', '')).toBe('');
     expect(formatLocalizedDateTime('zh-CN', 'not-a-date')).toBe('');

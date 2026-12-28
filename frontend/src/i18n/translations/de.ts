@@ -144,8 +144,8 @@ export const de = createTranslation({
     guideNext: 'Weiter',
     guideDone: 'Fertig',
     guideNoCabinetTitle: 'Schrank hinzufügen',
-    guideNoCabinetDescription: 'Für dieses Beispiel benötigen Sie einen Schrank mit einem freien Platz. Fügen Sie zuerst einen Schrank hinzu. Danach können Sie ihn öffnen und einen Schlüssel erfassen.',
-    guideAddCabinetAction: 'Schrank hinzufügen',
+    guideNoCabinetDescription: 'Fügen Sie hier einen Schrank hinzu und tippen Sie auf einen freien Platz, um einen Schlüssel zu erfassen.',
+    guideDemoCabinet: 'Beispielschrank',
     guide: {
       steps: {
         0: {
@@ -159,6 +159,10 @@ export const de = createTranslation({
         2: {
           title: 'Schlüssel erfassen',
           description: 'Tippen Sie auf einen freien Platz, um einen Schlüssel in diesem Schrank zu erfassen.',
+        },
+        3: {
+          title: 'Administrator einladen',
+          description: 'Öffnen Sie im Schrank „Einstellungen“ und tippen Sie auf „Einladungs-QR-Code erstellen“.',
         },
       },
     },

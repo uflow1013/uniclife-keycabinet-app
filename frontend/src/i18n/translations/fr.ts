@@ -82,12 +82,13 @@ export const fr = {
     guidePromptTitle: 'Démarrer le guide d’utilisation ?', guidePromptDescription: 'Découvrez les principales actions de l’accueil. Vous pouvez quitter le guide à tout moment.',
     guideLater: 'Plus tard', guideStart: 'Démarrer le guide', guideProgress: 'Étape %{current} sur %{total}', guideSkip: 'Passer', guideBack: 'Précédent', guideNext: 'Suivant', guideDone: 'Terminer',
     guideNoCabinetTitle: 'Ajouter une armoire',
-    guideNoCabinetDescription: 'Aucune armoire ne dispose encore d’un emplacement libre pour la démonstration. Ajoutez une armoire, puis ouvrez-la pour enregistrer une clé.',
-    guideAddCabinetAction: 'Ajouter une armoire',
+    guideNoCabinetDescription: 'Ajoutez une armoire ici, puis touchez un emplacement libre pour enregistrer une clé.',
+    guideDemoCabinet: 'Armoire d’exemple',
     guide: { steps: {
       '0': { title: 'Restituer une clé', description: 'Consultez le nombre de clés empruntées ou en retard, puis ouvrez la liste des clés à restituer.' },
       '1': { title: 'Ouvrir une armoire', description: 'Choisissez une armoire pour gérer ses clés ou ajoutez-en une au bas de la liste.' },
       '2': { title: 'Enregistrer une clé', description: 'Touchez un emplacement libre pour enregistrer une clé dans cette armoire.' },
+      '3': { title: 'Inviter un administrateur', description: 'Dans « Réglages », touchez « Créer un code QR d’invitation ».' },
     } },
   },
   notifications: {

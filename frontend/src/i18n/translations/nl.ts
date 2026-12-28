@@ -119,8 +119,8 @@ export const nl = createTranslation({
     guideNext: 'Volgende',
     guideDone: 'Gereed',
     guideNoCabinetTitle: 'Een kast toevoegen',
-    guideNoCabinetDescription: 'Er is nog geen kast met een vrije plek voor deze stap. Voeg een kast toe, open die en registreer een sleutel.',
-    guideAddCabinetAction: 'Kast toevoegen',
+    guideNoCabinetDescription: 'Voeg hier een kast toe en tik op een vrije plek om een sleutel te registreren.',
+    guideDemoCabinet: 'Voorbeeldkast',
     guide: {
       steps: {
         '0': {
@@ -134,6 +134,10 @@ export const nl = createTranslation({
         '2': {
           title: 'Een sleutel registreren',
           description: 'Tik op een vrije plek om een sleutel in deze kast te registreren.',
+        },
+        '3': {
+          title: 'Een beheerder uitnodigen',
+          description: 'Tik bij ‘Instellingen’ van de kast op ‘QR-code voor uitnodiging maken’.',
         },
       },
     },
@@ -152,6 +156,11 @@ export const nl = createTranslation({
   },
   cabinetManagement: { offlineDescription: 'Maak verbinding met internet om de kast te verwijderen.' },
   cabinet: { offlineDescription: 'Voor deze actie is een internetverbinding nodig.', listTitle: 'Sleutelkasten', listSubtitle: 'Verbonden producten en actuele status', scanToAdd: 'Scannen om toe te voegen', searchPlaceholder: 'Kasten zoeken', emptyTitle: 'Nog geen kasten', emptyDescription: 'Scan een productcode.', available: 'Beschikbaar', checkedOut: 'Uitgeleend', overdue: 'Te laat', membersTitle: 'Gekoppelde accounts', clearKeysAction: 'Alle sleutels wissen', clearKeysTitle: 'Alle sleutels wissen?', memberActions: 'Lidacties', status: { online: 'Online', offline: 'Offline', maintenance: 'Onderhoud' }, role: { owner: 'Eigenaar', admin: 'Beheerder', member: 'Lid' }, segment: { overview: 'Overzicht', keys: 'Sleutels', activity: 'Activiteit', settings: 'Instellingen' } },
+  cabinetInvite: {
+    title: 'Een beheerder uitnodigen',
+    description: 'Maak een eenmalige QR-code waarmee een andere aangemelde gebruiker toegang krijgt tot deze kast.',
+    generate: 'QR-code voor uitnodiging maken',
+  },
   key: { gridTitle: 'Sleutelposities', searchPlaceholder: 'Zoek op naam of positie', addKey: 'Sleutel toevoegen', detailsTitle: 'Sleuteldetails', nameLabel: 'Sleutelnaam', noteLabel: 'Notitie', saveChanges: 'Wijzigingen opslaan', historyTitle: 'Volledige geschiedenis', status: { available: 'Beschikbaar', checkedOut: 'Uitgeleend', overdue: 'Te laat', empty: 'Leeg' }, filter: { all: 'Alle', available: 'Beschikbaar', checkedOut: 'Uitgeleend', overdue: 'Te laat', empty: 'Leeg' } },
   loan: { submittingDescription: 'Je kunt tijdens de verwerking teruggaan. Controleer de status van de sleutel in de sleutelkast.', checkOutAction: 'Sleutel uitlenen', returnAction: 'Sleutel terugbrengen', borrowerName: 'Naam lener', borrowerContactOptional: 'Contact (optioneel)', checkedOutAt: 'Uitleentijd', expectedReturnAt: 'Verwachte terugkeer', personalDataTitle: 'Verwerk gegevens rechtmatig', confirmCheckout: 'Uitlenen bevestigen', confirmReturn: 'Terugkeer bevestigen' },
   activity: { title: 'Activiteit', subtitle: 'Filter onveranderlijke gebeurtenissen', filtersTitle: 'Filters', operatorFilter: 'Uitvoerder', timeFilter: 'Periode', filter: { all: 'Alle activiteit', borrowed: 'Uitgeleende sleutels', checkOut: 'Uitleningen', return: 'Terugkeer', keyUpdated: 'Sleutelwijzigingen', admin: 'Beheeracties' }, time: { all: 'Alle tijd', week: 'Afgelopen 7 dagen', month: 'Afgelopen 30 dagen' } },

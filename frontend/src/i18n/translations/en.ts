@@ -58,11 +58,13 @@ export const en = {
     supportUnavailableTitle: 'Support service is being upgraded', supportUnavailableDescription: 'Please try again later.', supportEmailSubject: 'UnicLife Key Cabinet support', supportOpenFailed: 'The mail app could not be opened.',
     guidePromptTitle: 'Start the user guide?', guidePromptDescription: 'Take a quick tour of the main actions on Home. You can leave the guide at any time.', guideLater: 'Later', guideStart: 'Start guide',
     guideProgress: 'Step %{current} of %{total}', guideSkip: 'Skip', guideBack: 'Back', guideNext: 'Next', guideDone: 'Done',
-    guideNoCabinetTitle: 'Add a cabinet', guideNoCabinetDescription: 'There is no cabinet with an empty slot to demonstrate yet. Add a cabinet first, then you can open it and register a key.', guideAddCabinetAction: 'Add cabinet',
+    guideNoCabinetTitle: 'Add a cabinet', guideNoCabinetDescription: 'Add a cabinet here, then tap an empty slot to register a key.',
+    guideDemoCabinet: 'Example cabinet',
     guide: { steps: {
       '0': { title: 'Return a key', description: 'See how many keys are out or overdue, then open the return list.' },
       '1': { title: 'Open a cabinet', description: 'Choose a cabinet to manage its keys, or add another cabinet below the list.' },
       '2': { title: 'Register a key', description: 'Tap an empty slot to register a key in this cabinet.' },
+      '3': { title: 'Invite an Admin', description: 'In the cabinet’s Settings, tap “Generate invitation QR”.' },
     } },
   },
   notifications: {

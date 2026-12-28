@@ -12,14 +12,12 @@ import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { UserAvatar } from '@/features/account/components/account-ui';
 import { useAppRefresh } from '@/features/app-refresh/use-app-refresh';
 import { OfflineModeBadge, OfflineSyncBanner } from '@/features/app-refresh/offline-sync-banner';
-import { shouldAutomaticallyPromptHomeGuide } from '@/features/home/home-guide';
+import { GUIDE_PREVIEW_CABINET_ID, shouldAutomaticallyPromptHomeGuide } from '@/features/home/home-guide';
 import { HomeSpotlightGuide, SpotlightRect } from '@/features/home/components/home-spotlight-guide';
 import { selectCabinetManuals } from '@/features/manuals/select-cabinet-manuals';
 import { useNotifications } from '@/features/notifications/notifications-provider';
 import { useTranslation } from '@/i18n';
 import { useAppTheme } from '@/styles/theme';
-
-const GUIDE_STEPS = 3;
 
 export default function HomeRoute() {
   const params = useLocalSearchParams<{ guideStep?: string }>();
@@ -51,7 +49,6 @@ export default function HomeRoute() {
   const sectionY = useRef<number[]>([]);
   const guideRequest = useRef(0);
   const guideFrame = useRef<number | undefined>(undefined);
-  const resumedGuide = useRef(false);
   const automaticGuideUserId = useRef<string | undefined>(undefined);
   const overdueCount = borrowedKeys.filter((key) => {
     const loan = state.loans.find((candidate) => candidate.keyId === key.id && candidate.status === 'active');
@@ -116,10 +113,12 @@ export default function HomeRoute() {
     setSpotlightRect(undefined);
   };
   useEffect(() => {
-    if (params.guideStep !== 'manage-cabinet' || resumedGuide.current) return;
-    resumedGuide.current = true;
-    prepareGuideStep(1);
-    router.setParams({ guideStep: undefined });
+    if (params.guideStep !== 'manage-cabinet' && params.guideStep !== 'add-cabinet') return;
+    const frame = requestAnimationFrame(() => {
+      prepareGuideStep(params.guideStep === 'add-cabinet' ? 2 : 1);
+      router.setParams({ guideStep: undefined });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [params.guideStep, prepareGuideStep]);
   useEffect(() => {
     if (
@@ -333,7 +332,6 @@ export default function HomeRoute() {
 
       <HomeSpotlightGuide
         description={guideStep === 2 ? t('home.guideNoCabinetDescription') : undefined}
-        nextLabel={guideStep === 2 ? t('home.guideAddCabinetAction') : undefined}
         onBack={() => prepareGuideStep(guideStep - 1)}
         onClose={closeGuide}
         onNext={() => {
@@ -341,7 +339,10 @@ export default function HomeRoute() {
             openCabinetGuide();
           } else if (guideStep === 2) {
             closeGuide();
-            router.push('/(details)/scan' as Href);
+            router.push({
+              pathname: '/cabinets/[cabinetId]',
+              params: { cabinetId: cabinets[0]?.id ?? GUIDE_PREVIEW_CABINET_ID, guide: 'invite-admin' },
+            } as Href);
           } else {
             prepareGuideStep(guideStep + 1);
           }
@@ -350,7 +351,6 @@ export default function HomeRoute() {
         rect={spotlightRect}
         step={guideStep}
         title={guideStep === 2 ? t('home.guideNoCabinetTitle') : undefined}
-        total={GUIDE_STEPS}
         visible={guideVisible}
       />
     </SafeAreaView>

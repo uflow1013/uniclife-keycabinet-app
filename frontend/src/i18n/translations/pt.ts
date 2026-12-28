@@ -119,8 +119,8 @@ export const pt = createTranslation({
     guideNext: 'Seguinte',
     guideDone: 'Concluir',
     guideNoCabinetTitle: 'Adicione um armário',
-    guideNoCabinetDescription: 'Ainda não há um armário com um lugar livre para demonstrar este passo. Adicione um armário, abra-o e registe uma chave.',
-    guideAddCabinetAction: 'Adicionar armário',
+    guideNoCabinetDescription: 'Adicione aqui um armário e toque num lugar livre para registar uma chave.',
+    guideDemoCabinet: 'Armário de exemplo',
     guide: {
       steps: {
         '0': {
@@ -134,6 +134,10 @@ export const pt = createTranslation({
         '2': {
           title: 'Registar uma chave',
           description: 'Toque num lugar livre para registar uma chave neste armário.',
+        },
+        '3': {
+          title: 'Convidar um administrador',
+          description: 'Em «Definições» do armário, toque em «Gerar código QR de convite».',
         },
       },
     },
@@ -152,6 +156,11 @@ export const pt = createTranslation({
   },
   cabinetManagement: { offlineDescription: 'Ligue-se à Internet para remover o armário.' },
   cabinet: { offlineDescription: 'Esta ação requer ligação à Internet.', listTitle: 'Armários de chaves', listSubtitle: 'Produtos ligados e estado atual', scanToAdd: 'Digitalizar para adicionar', searchPlaceholder: 'Pesquisar armários', emptyTitle: 'Ainda não há armários', emptyDescription: 'Digitalize um código de produto.', available: 'Disponíveis', checkedOut: 'Emprestadas', overdue: 'Atrasadas', membersTitle: 'Contas associadas', clearKeysAction: 'Limpar todas as chaves', clearKeysTitle: 'Limpar todas as chaves?', memberActions: 'Ações do membro', status: { online: 'Online', offline: 'Offline', maintenance: 'Manutenção' }, role: { owner: 'Proprietário', admin: 'Administrador', member: 'Membro' }, segment: { overview: 'Visão geral', keys: 'Chaves', activity: 'Atividade', settings: 'Definições' } },
+  cabinetInvite: {
+    title: 'Convidar um administrador',
+    description: 'Gere um código QR de utilização única para que outra pessoa com sessão iniciada possa aderir a este armário.',
+    generate: 'Gerar código QR de convite',
+  },
   key: { gridTitle: 'Posições de chave', searchPlaceholder: 'Pesquisar por nome ou posição', addKey: 'Adicionar chave', detailsTitle: 'Detalhes da chave', nameLabel: 'Nome da chave', noteLabel: 'Nota', saveChanges: 'Guardar alterações', historyTitle: 'Histórico completo', status: { available: 'Disponível', checkedOut: 'Emprestada', overdue: 'Atrasada', empty: 'Vazia' }, filter: { all: 'Todas', available: 'Disponíveis', checkedOut: 'Emprestadas', overdue: 'Atrasadas', empty: 'Vazias' } },
   loan: { submittingDescription: 'Pode voltar atrás enquanto o empréstimo é processado. Consulte o estado da chave no armário.', checkOutAction: 'Emprestar chave', returnAction: 'Devolver chave', borrowerName: 'Nome do utilizador', borrowerContactOptional: 'Contacto (opcional)', checkedOutAt: 'Hora de saída', expectedReturnAt: 'Devolução prevista', personalDataTitle: 'Trate os dados de forma lícita', confirmCheckout: 'Confirmar empréstimo', confirmReturn: 'Confirmar devolução' },
   activity: { title: 'Atividade', subtitle: 'Filtre eventos imutáveis', filtersTitle: 'Filtros', operatorFilter: 'Operador', timeFilter: 'Período', filter: { all: 'Toda a atividade', borrowed: 'Chaves emprestadas', checkOut: 'Empréstimos', return: 'Devoluções', keyUpdated: 'Alterações', admin: 'Ações admin' }, time: { all: 'Todo o período', week: 'Últimos 7 dias', month: 'Últimos 30 dias' } },

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Linking, Pressable, ScrollView, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
@@ -14,7 +14,7 @@ import { ScrollableChipRow } from '@/components/ui/scrollable-chip-row';
 import { ActivityTimelineItem } from '@/features/activity/components/activity-timeline';
 import { useActivityPagination } from '@/features/activity/use-activity-pagination';
 import { TranslationKey, useTranslation } from '@/i18n';
-import { SpotlightRect } from '@/features/home/components/home-spotlight-guide';
+import type { SpotlightTarget } from '@/features/home/use-spotlight-target';
 
 import { CabinetEventKind, CabinetView, PrototypeApp } from '../types';
 import { PrototypeEventEmpty, PrototypeEventList } from './event-list';
@@ -135,18 +135,20 @@ export function CabinetKeys({
   app,
   cabinet,
   onRefresh,
-  onSpotlightRect,
+  spotlightTarget,
   refreshing,
   spotlightSlotId,
 }: RefreshProps & {
   app: PrototypeApp;
   cabinet: CabinetView;
-  onSpotlightRect?: (rect: SpotlightRect) => void;
+  spotlightTarget?: SpotlightTarget;
   spotlightSlotId?: string;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<'all' | 'available' | 'checkedOut' | 'overdue' | 'empty'>('all');
+  const [selectedStatus, setStatus] = useState<'all' | 'available' | 'checkedOut' | 'overdue' | 'empty'>('all');
+  // Keep the first empty slot in the rendered rows even in a nearly full cabinet.
+  const status = spotlightSlotId ? 'empty' : selectedStatus;
   const cabinetSlots = app.slots.filter((slot) => slot.cabinetId === cabinet.id);
   const slots = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
@@ -180,7 +182,7 @@ export function CabinetKeys({
         </View>
       )}
       onRefresh={onRefresh}
-      onSpotlightRect={onSpotlightRect}
+      spotlightTarget={spotlightTarget}
       refreshing={refreshing}
       slots={slots}
       spotlightSlotId={spotlightSlotId}
@@ -300,12 +302,58 @@ export function CabinetActivity({
   );
 }
 
+export function CabinetInviteCard({
+  children,
+  disabled,
+  expired,
+  generating,
+  offline,
+  onGenerate,
+  spotlightTarget,
+}: {
+  children?: ReactNode;
+  disabled?: boolean;
+  expired?: boolean;
+  generating?: boolean;
+  offline?: boolean;
+  onGenerate?: () => void;
+  spotlightTarget?: SpotlightTarget;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <SectionCard>
+      <SectionTitle description={t('cabinetInvite.description')} title={t('cabinetInvite.title')} />
+      {offline ? <AppText variant="caption" tone="muted">{t('cabinet.offlineDescription')}</AppText> : null}
+      {children ?? (
+        <View className="gap-3">
+          {expired ? <AppText tone="danger">{t('cabinetInvite.expired')}</AppText> : null}
+          <View collapsable={false} onLayout={spotlightTarget?.measure} ref={spotlightTarget?.ref} testID="cabinet-invite-button">
+            <ActionButton
+              disabled={disabled || offline}
+              icon="scan"
+              label={t(generating ? 'cabinetInvite.generating' : 'cabinetInvite.generate')}
+              onPress={() => onGenerate?.()}
+            />
+          </View>
+        </View>
+      )}
+    </SectionCard>
+  );
+}
+
 export function CabinetSettings({
   app,
   cabinet,
   onRefresh,
+  spotlightTarget,
   refreshing,
-}: RefreshProps & { app: PrototypeApp; cabinet: CabinetView }) {
+}: RefreshProps & {
+  app: PrototypeApp;
+  cabinet: CabinetView;
+  spotlightTarget?: SpotlightTarget;
+}) {
+  const settingsList = useRef<FlatList>(null);
   const { t } = useTranslation();
   const refreshControl = useAppRefreshControl({ onRefresh, refreshing });
   const [busyId, setBusyId] = useState<string>();
@@ -503,6 +551,8 @@ export function CabinetSettings({
         className="min-w-0 flex-1"
         contentContainerStyle={{ padding: 20, rowGap: 10 }}
         data={visibleMembers}
+        onScroll={spotlightTarget?.measure}
+        ref={settingsList}
         keyExtractor={(member) => member.id}
         ListHeaderComponent={(
           <View className="gap-section">
@@ -514,61 +564,50 @@ export function CabinetSettings({
               ) : null}
               <ActionButton disabled={Boolean(busyId) || !cabinetName.trim() || cabinetName.trim() === cabinet.name || offlineRenameBlocked} icon="settings" label={t(trKey('cabinet.renameAction'))} onPress={() => void rename()} tone="neutral" />
             </SectionCard>
-            <SectionCard>
-              <SectionTitle
-                description={t('cabinetInvite.description')}
-                title={t('cabinetInvite.title')}
-              />
-              {isOffline ? (
-                <AppText variant="caption" tone="muted">{networkRequiredMessage}</AppText>
-              ) : null}
-              {joinInvitation && !invitationExpired ? (
-                <View className="items-center gap-4">
-                  <View className="rounded-card bg-white p-4">
-                    <QRCode
-                      backgroundColor="#ffffff"
-                      color="#111827"
-                      size={220}
-                      value={joinInvitation.joinQrCode}
-                    />
+            <View onLayout={spotlightTarget ? (event) => {
+              settingsList.current?.scrollToOffset({ animated: false, offset: event.nativeEvent.layout.y });
+            } : undefined}>
+              <CabinetInviteCard
+                disabled={Boolean(busyId)}
+                expired={invitationExpired}
+                generating={busyId === 'join-invitation'}
+                offline={isOffline}
+                onGenerate={spotlightTarget ? undefined : generateJoinInvitation}
+                spotlightTarget={spotlightTarget}>
+                {joinInvitation && !invitationExpired ? (
+                  <View className="items-center gap-4">
+                    <View className="rounded-card bg-white p-4">
+                      <QRCode
+                        backgroundColor="#ffffff"
+                        color="#111827"
+                        size={220}
+                        value={joinInvitation.joinQrCode}
+                      />
+                    </View>
+                    <AppText className="font-mono" selectable variant="label" tone="muted">
+                      {t('cabinetInvite.expiresIn', {
+                        minutes: Math.floor(invitationSeconds / 60),
+                        seconds: String(invitationSeconds % 60).padStart(2, '0'),
+                      })}
+                    </AppText>
+                    <View className="w-full gap-3">
+                      <ActionButton
+                        disabled={Boolean(busyId) || isOffline}
+                        label={t('cabinetInvite.refresh')}
+                        onPress={() => void generateJoinInvitation()}
+                        tone="neutral"
+                      />
+                      <ActionButton
+                        disabled={Boolean(busyId) || isOffline}
+                        label={t('cabinetInvite.revoke')}
+                        onPress={() => void revokeJoinInvitation()}
+                        tone="danger"
+                      />
+                    </View>
                   </View>
-                  <AppText className="font-mono" selectable variant="label" tone="muted">
-                    {t('cabinetInvite.expiresIn', {
-                      minutes: Math.floor(invitationSeconds / 60),
-                      seconds: String(invitationSeconds % 60).padStart(2, '0'),
-                    })}
-                  </AppText>
-                  <View className="w-full gap-3">
-                    <ActionButton
-                      disabled={Boolean(busyId) || isOffline}
-                      label={t('cabinetInvite.refresh')}
-                      onPress={() => void generateJoinInvitation()}
-                      tone="neutral"
-                    />
-                    <ActionButton
-                      disabled={Boolean(busyId) || isOffline}
-                      label={t('cabinetInvite.revoke')}
-                      onPress={() => void revokeJoinInvitation()}
-                      tone="danger"
-                    />
-                  </View>
-                </View>
-              ) : (
-                <View className="gap-3">
-                  {invitationExpired ? (
-                    <AppText tone="danger">{t('cabinetInvite.expired')}</AppText>
-                  ) : null}
-                  <ActionButton
-                    disabled={Boolean(busyId) || isOffline}
-                    icon="scan"
-                    label={busyId === 'join-invitation'
-                      ? t('cabinetInvite.generating')
-                      : t('cabinetInvite.generate')}
-                    onPress={() => void generateJoinInvitation()}
-                  />
-                </View>
-              )}
-            </SectionCard>
+                ) : null}
+              </CabinetInviteCard>
+            </View>
             <SectionTitle
               description={t(trKey('cabinet.membersDescription'))}
               title={t(trKey('cabinet.membersTitle'), { count: visibleMembers.length })}
