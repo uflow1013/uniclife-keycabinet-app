@@ -120,6 +120,15 @@ export const es = createTranslation({
     guideDone: 'Terminar',
     guideNoCabinetTitle: 'Añadir un armario',
     guideNoCabinetDescription: 'Añade un armario aquí y pulsa un hueco libre para registrar una llave.',
+    offlineHelp: {
+      title: 'Acerca del modo sin conexión',
+      reconnectTitle: 'Cómo volver a conectarte',
+      reconnect: 'Cuando tengas internet, pulsa el botón de abajo o «%{mode}» en la parte superior de Inicio para sincronizar los cambios de este dispositivo y volver a conectarte.',
+      availableTitle: 'Disponible sin conexión',
+      available: 'Puedes consultar los registros guardados en caché. Si eres el único administrador de un armario, también puedes añadir, editar, prestar y devolver llaves.',
+      restrictedTitle: 'Requiere conexión',
+      restricted: 'Sin conexión solo puedes consultar los armarios compartidos. Necesitas internet para añadir un armario, unirte a uno o invitar a un administrador.',
+    },
     guideDemoCabinet: 'Armario de ejemplo',
     guide: {
       steps: {

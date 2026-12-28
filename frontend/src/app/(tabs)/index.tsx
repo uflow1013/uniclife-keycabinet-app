@@ -1,7 +1,7 @@
 import { Href, router, useLocalSearchParams } from 'expo-router';
 import { Dialog } from 'heroui-native/dialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, LayoutChangeEvent, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, LayoutChangeEvent, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { Cabinet, ProductSku, useApp } from '@/app-state';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -14,6 +14,7 @@ import { useAppRefresh } from '@/features/app-refresh/use-app-refresh';
 import { OfflineModeBadge, OfflineSyncBanner } from '@/features/app-refresh/offline-sync-banner';
 import { GUIDE_PREVIEW_CABINET_ID, shouldAutomaticallyPromptHomeGuide } from '@/features/home/home-guide';
 import { HomeSpotlightGuide, SpotlightRect } from '@/features/home/components/home-spotlight-guide';
+import { OfflineHelpButton } from '@/features/home/components/offline-help-button';
 import { selectCabinetManuals } from '@/features/manuals/select-cabinet-manuals';
 import { useNotifications } from '@/features/notifications/notifications-provider';
 import { useTranslation } from '@/i18n';
@@ -36,6 +37,10 @@ export default function HomeRoute() {
     (state.workspaceRefreshing || (state.online && refreshing));
   const cabinets = selectors.cabinetsForCurrentUser();
   const manuals = selectCabinetManuals(cabinets, selectors.skuById);
+  const { width, fontScale } = useWindowDimensions();
+  // Keep the offline label readable beside the 44-point buttons, including the optional manual.
+  const separateOfflineBadge = state.offlineMode && (width < (manuals.length ? 368 : 344) || fontScale > 1.2);
+  const compactHeader = state.offlineMode && !separateOfflineBadge;
   const borrowedKeys = selectors.borrowedKeys();
   const workspaceUnavailable = !state.offlineSnapshotAt && (state.workspaceRefreshing || !state.online);
   const [guideConfirmationVisible, setGuideConfirmationVisible] = useState(false);
@@ -160,8 +165,8 @@ export default function HomeRoute() {
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
       <View className="bg-background">
-        <View className="mx-auto w-full max-w-content px-screen py-3">
-          <View className="flex-row items-center gap-3">
+        <View className={`mx-auto w-full max-w-content py-3 ${compactHeader && manuals.length ? 'px-2' : 'px-screen'}`}>
+          <View className={`flex-row items-center ${compactHeader ? 'gap-1' : 'gap-3'}`}>
             <Pressable
               accessibilityLabel={t('navigation.account')}
               accessibilityRole="button"
@@ -182,7 +187,7 @@ export default function HomeRoute() {
               )}
             </Pressable>
             <View className="min-w-0 flex-1 items-center justify-center">
-              <OfflineModeBadge />
+              {!separateOfflineBadge ? <OfflineModeBadge /> : null}
               {showRefreshProgress ? (
                 <ActivityIndicator
                   accessible
@@ -195,7 +200,7 @@ export default function HomeRoute() {
                 />
               ) : null}
             </View>
-            <View className="flex-row items-center justify-end gap-2">
+            <View className={`flex-row items-center justify-end ${state.offlineMode ? 'gap-1' : 'gap-2'}`}>
               {manuals.length ? (
                 <Pressable
                   accessibilityLabel={t('manuals.title')}
@@ -206,6 +211,7 @@ export default function HomeRoute() {
                   <AppIcon name="manual" size={22} tone="brand" />
                 </Pressable>
               ) : null}
+              {state.offlineMode ? <OfflineHelpButton /> : null}
               <Pressable
                 accessibilityLabel={t('home.userGuide')}
                 accessibilityRole="button"
@@ -229,6 +235,11 @@ export default function HomeRoute() {
               </Pressable>
             </View>
           </View>
+          {separateOfflineBadge ? (
+            <View className="items-center">
+              <OfflineModeBadge />
+            </View>
+          ) : null}
         </View>
       </View>
 

@@ -120,6 +120,15 @@ export const nl = createTranslation({
     guideDone: 'Gereed',
     guideNoCabinetTitle: 'Een kast toevoegen',
     guideNoCabinetDescription: 'Voeg hier een kast toe en tik op een vrije plek om een sleutel te registreren.',
+    offlineHelp: {
+      title: 'Over de offlinemodus',
+      reconnectTitle: 'Weer online gaan',
+      reconnect: 'Zodra je internet hebt, tik je op de knop hieronder of op ‘%{mode}’ bovenaan het startscherm. Zo synchroniseer je de wijzigingen op dit apparaat en ga je weer online.',
+      availableTitle: 'Offline beschikbaar',
+      available: 'Je kunt lokaal opgeslagen gegevens bekijken. Ben je de enige beheerder van een kast? Dan kun je ook sleutels toevoegen, bewerken, uitlenen en terugbrengen.',
+      restrictedTitle: 'Internet vereist',
+      restricted: 'Offline kun je gedeelde kasten alleen bekijken. Je hebt internet nodig om een kast toe te voegen, je bij een kast aan te sluiten of een beheerder uit te nodigen.',
+    },
     guideDemoCabinet: 'Voorbeeldkast',
     guide: {
       steps: {

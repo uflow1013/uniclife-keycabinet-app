@@ -120,6 +120,15 @@ export const pl = createTranslation({
     guideDone: 'Gotowe',
     guideNoCabinetTitle: 'Dodaj szafkę',
     guideNoCabinetDescription: 'Dodaj tutaj szafkę i dotknij wolnego miejsca, aby zarejestrować klucz.',
+    offlineHelp: {
+      title: 'Informacje o trybie offline',
+      reconnectTitle: 'Jak wrócić do trybu online',
+      reconnect: 'Gdy masz dostęp do internetu, dotknij przycisku poniżej lub „%{mode}” u góry ekranu głównego, aby zsynchronizować zmiany z tego urządzenia i wrócić do trybu online.',
+      availableTitle: 'Dostępne offline',
+      available: 'Możesz przeglądać zapisane wpisy. Jeśli jesteś jedynym administratorem szafki, możesz też dodawać, edytować, wypożyczać i zwracać klucze.',
+      restrictedTitle: 'Wymagane połączenie z internetem',
+      restricted: 'Offline możesz tylko przeglądać udostępnione szafki. Aby dodać szafkę, dołączyć do niej lub zaprosić administratora, połącz się z internetem.',
+    },
     guideDemoCabinet: 'Przykładowa szafka',
     guide: {
       steps: {

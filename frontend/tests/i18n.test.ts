@@ -122,6 +122,8 @@ describe('eleven-region localisation', () => {
       const message = i18n.t('home.greeting', { name: 'Alex' });
       expect(message).toContain('Alex');
       expect(message).not.toContain('%{');
+      const mode = i18n.t('common.offlineUseActive');
+      expect(i18n.t('home.offlineHelp.reconnect', { mode })).toContain(mode);
       expect(new Intl.NumberFormat(locale).format(12345.6)).toBeTruthy();
       expect(new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date('2026-07-21T08:00:00Z'))).toBeTruthy();
     }
@@ -133,6 +135,7 @@ describe('eleven-region localisation', () => {
       'home.activeLoansTitle', 'home.borrowedCountLabel', 'home.overdueCountLabel', 'home.returnBorrowedKey',
       'home.cabinetsTitle', 'home.addCabinet', 'common.cabinetMeta', 'common.cachedData', 'common.syncRetry',
       'common.offlineUseAction', 'common.offlineUseActive', 'common.offlineUseSwitch',
+      'home.offlineHelp.title', 'home.offlineHelp.available', 'home.offlineHelp.restricted',
     ];
     const interpolation = { count: 1, slots: 60, overdue: 0 };
     for (const locale of ['de-DE', 'fr-FR', 'es-ES', 'it-IT', 'pt-PT', 'nl-NL', 'pl-PL']) {

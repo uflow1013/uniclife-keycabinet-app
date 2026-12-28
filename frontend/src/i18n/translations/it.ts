@@ -120,6 +120,15 @@ export const it = createTranslation({
     guideDone: 'Fine',
     guideNoCabinetTitle: 'Aggiungi un armadio',
     guideNoCabinetDescription: 'Aggiungi qui un armadio e tocca un posto libero per registrare una chiave.',
+    offlineHelp: {
+      title: 'Informazioni sulla modalità offline',
+      reconnectTitle: 'Come tornare online',
+      reconnect: 'Quando hai accesso a Internet, tocca il pulsante qui sotto o «%{mode}» in alto nella Home per sincronizzare le modifiche di questo dispositivo e tornare online.',
+      availableTitle: 'Disponibile offline',
+      available: 'Puoi consultare i dati salvati nella cache. Se sei l’unico amministratore di un armadio, puoi anche aggiungere, modificare, prestare e restituire le chiavi.',
+      restrictedTitle: 'Connessione necessaria',
+      restricted: 'Gli armadi condivisi sono di sola lettura offline. Per aggiungere un armadio, unirti a uno esistente o invitare un amministratore devi essere online.',
+    },
     guideDemoCabinet: 'Armadio di esempio',
     guide: {
       steps: {

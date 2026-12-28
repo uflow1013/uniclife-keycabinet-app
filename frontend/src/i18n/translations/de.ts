@@ -145,6 +145,15 @@ export const de = createTranslation({
     guideDone: 'Fertig',
     guideNoCabinetTitle: 'Schrank hinzufügen',
     guideNoCabinetDescription: 'Fügen Sie hier einen Schrank hinzu und tippen Sie auf einen freien Platz, um einen Schlüssel zu erfassen.',
+    offlineHelp: {
+      title: 'Zum Offlinemodus',
+      reconnectTitle: 'Wieder online gehen',
+      reconnect: 'Sobald Sie Internetzugang haben, tippen Sie auf die Schaltfläche unten oder oben auf der Startseite auf „%{mode}“. So synchronisieren Sie Änderungen auf diesem Gerät und gehen wieder online.',
+      availableTitle: 'Offline verfügbar',
+      available: 'Sie können gespeicherte Einträge ansehen. Verwalten Sie einen Schrank allein, können Sie auch Schlüssel hinzufügen, bearbeiten, ausgeben und zurückgeben.',
+      restrictedTitle: 'Internet erforderlich',
+      restricted: 'Gemeinsam genutzte Schränke können Sie offline nur ansehen. Um einen Schrank hinzuzufügen, ihm beizutreten oder einen Administrator einzuladen, müssen Sie online sein.',
+    },
     guideDemoCabinet: 'Beispielschrank',
     guide: {
       steps: {

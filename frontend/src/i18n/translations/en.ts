@@ -59,6 +59,15 @@ export const en = {
     guidePromptTitle: 'Start the user guide?', guidePromptDescription: 'Take a quick tour of the main actions on Home. You can leave the guide at any time.', guideLater: 'Later', guideStart: 'Start guide',
     guideProgress: 'Step %{current} of %{total}', guideSkip: 'Skip', guideBack: 'Back', guideNext: 'Next', guideDone: 'Done',
     guideNoCabinetTitle: 'Add a cabinet', guideNoCabinetDescription: 'Add a cabinet here, then tap an empty slot to register a key.',
+    offlineHelp: {
+      title: 'About offline mode',
+      reconnectTitle: 'How to go back online',
+      reconnect: 'Once you have internet access, tap the button below or “%{mode}” at the top of Home to sync changes from this device and go back online.',
+      availableTitle: 'Available offline',
+      available: 'You can view cached records. If you’re a cabinet’s only admin, you can also add, edit, check out and return keys.',
+      restrictedTitle: 'Internet required',
+      restricted: 'Shared cabinets are read-only offline. You need internet access to add or join a cabinet or invite an admin.',
+    },
     guideDemoCabinet: 'Example cabinet',
     guide: { steps: {
       '0': { title: 'Return a key', description: 'See how many keys are out or overdue, then open the return list.' },

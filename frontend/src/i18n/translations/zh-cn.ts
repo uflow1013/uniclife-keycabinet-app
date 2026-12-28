@@ -44,6 +44,15 @@ export const zhCN = createTranslation({
   navigation: { home: '首页', cabinets: '箱子', scan: '扫码', activity: '活动', account: '账户', team: '账户', actionModal: '操作确认' },
   home: {
     greeting: '你好，%{name}', eyebrow: '钥匙管理', title: '每把钥匙都有记录。', description: '集中查看钥匙柜、借出和活动。', searchPlaceholder: '搜索钥匙、箱子或槽位', summaryCabinets: '箱子', summaryAvailable: '可用', summaryOverdue: '逾期', scanKey: '扫描箱子', returnKey: '归还钥匙', authorize: '管理员', audit: '查看活动', cabinetsTitle: '你的箱子', cabinetsDescription: '箱子当前状态', viewAll: '查看全部', noCabinetsTitle: '尚未连接箱子', noCabinetsDescription: '扫描产品二维码初始化新箱子，或扫描加入二维码加入已有箱子。', startScan: '连接箱子', activeLoansTitle: '借出中的钥匙', activeLoansDescription: '所有箱子的当前借出记录', borrowedCountLabel: '把钥匙已借出', overdueCountLabel: '其中 %{count} 把逾期', returnBorrowedKey: '归还', addCabinet: '添加箱子', quickActionsTitle: '快捷操作', loanDue: '%{cabinet} · 预计 %{date} 归还', loanNoDue: '%{cabinet} · 暂无预计归还时间', scanTitle: '扫描箱子', scanDescription: '直接打开相机并连接支持的箱子', contactSupport: '联系客服', userGuide: '使用说明', supportUnavailableTitle: '客服服务升级中', supportUnavailableDescription: '请稍后再试。', supportEmailSubject: 'UnicLife 钥匙柜客服', supportOpenFailed: '无法打开系统邮件应用。', guidePromptTitle: '进入使用导航？', guidePromptDescription: '用一分钟了解首页的主要操作，导航过程中可以随时退出。', guideLater: '稍后', guideStart: '进入导航', guideProgress: '第 %{current} 步，共 %{total} 步', guideSkip: '跳过', guideBack: '上一步', guideNext: '下一步', guideDone: '完成', guideNoCabinetTitle: '添加箱子', guideNoCabinetDescription: '从这里添加箱子后，点空槽位就能注册钥匙。',
+    offlineHelp: {
+      title: '离线模式说明',
+      reconnectTitle: '如何恢复在线',
+      reconnect: '联网后，点下方按钮或首页顶部的“%{mode}”，即可同步本机修改并恢复在线。',
+      availableTitle: '离线可用',
+      available: '你可以查看已缓存的记录。如果你是箱子的唯一管理员，还可以添加、编辑、借出和归还钥匙。',
+      restrictedTitle: '需要联网',
+      restricted: '共享箱子只能查看。添加或加入箱子、邀请管理员都需要联网。',
+    },
     guideDemoCabinet: '示例箱子',
     guide: { steps: {
       '0': { title: '归还钥匙', description: '查看借出和逾期数量，然后进入归还列表。' },

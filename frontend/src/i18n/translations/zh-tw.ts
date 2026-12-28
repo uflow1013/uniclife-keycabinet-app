@@ -58,6 +58,15 @@ export const zhTW = createTranslation({
   home: { ...zhCN.home, greeting: '你好，%{name}', scanTitle: '掃描箱子', scanDescription: '直接開啟相機並連接支援的箱子', contactSupport: '聯絡客服', userGuide: '使用說明', cabinetsTitle: '你的箱子', quickActionsTitle: '快速操作', loanNoDue: '%{cabinet} · 暫無預計歸還時間', supportUnavailableTitle: '客服服務升級中', supportUnavailableDescription: '請稍後再試。', guideBack: '上一步', guideNext: '下一步', guideDone: '完成', guideSkip: '略過',
     guideNoCabinetTitle: '新增箱子',
     guideNoCabinetDescription: '從這裡新增箱子後，點選空槽位就能登記鑰匙。',
+    offlineHelp: {
+      title: '離線模式說明',
+      reconnectTitle: '如何恢復連線',
+      reconnect: '連上網路後，點選下方按鈕或首頁頂端的「%{mode}」，即可同步這部裝置上的變更並恢復連線。',
+      availableTitle: '離線時可用',
+      available: '你可以查看已快取的紀錄。如果你是箱子的唯一管理員，還可以新增、編輯、借出和歸還鑰匙。',
+      restrictedTitle: '需要網路連線',
+      restricted: '共享箱子只能查看。新增或加入箱子、邀請管理員都需要網路連線。',
+    },
     guideDemoCabinet: '範例箱子',
     guide: { steps: {
       ...zhCN.home.guide.steps,

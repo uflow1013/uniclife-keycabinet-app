@@ -83,6 +83,15 @@ export const fr = {
     guideLater: 'Plus tard', guideStart: 'Démarrer le guide', guideProgress: 'Étape %{current} sur %{total}', guideSkip: 'Passer', guideBack: 'Précédent', guideNext: 'Suivant', guideDone: 'Terminer',
     guideNoCabinetTitle: 'Ajouter une armoire',
     guideNoCabinetDescription: 'Ajoutez une armoire ici, puis touchez un emplacement libre pour enregistrer une clé.',
+    offlineHelp: {
+      title: 'À propos du mode hors ligne',
+      reconnectTitle: 'Revenir en ligne',
+      reconnect: 'Une fois la connexion Internet rétablie, touchez le bouton ci-dessous ou « %{mode} » en haut de l’accueil pour synchroniser les modifications de cet appareil et revenir en ligne.',
+      availableTitle: 'Disponible hors ligne',
+      available: 'Vous pouvez consulter les données en cache. Si vous êtes le seul administrateur d’une armoire, vous pouvez aussi ajouter, modifier, emprunter et restituer des clés.',
+      restrictedTitle: 'Connexion requise',
+      restricted: 'Les armoires partagées sont en lecture seule hors ligne. Une connexion est nécessaire pour ajouter ou rejoindre une armoire ou inviter un administrateur.',
+    },
     guideDemoCabinet: 'Armoire d’exemple',
     guide: { steps: {
       '0': { title: 'Restituer une clé', description: 'Consultez le nombre de clés empruntées ou en retard, puis ouvrez la liste des clés à restituer.' },

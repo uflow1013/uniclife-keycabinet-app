@@ -120,6 +120,15 @@ export const pt = createTranslation({
     guideDone: 'Concluir',
     guideNoCabinetTitle: 'Adicione um armário',
     guideNoCabinetDescription: 'Adicione aqui um armário e toque num lugar livre para registar uma chave.',
+    offlineHelp: {
+      title: 'Sobre o modo offline',
+      reconnectTitle: 'Como voltar a ligar',
+      reconnect: 'Quando tiver acesso à Internet, toque no botão abaixo ou em «%{mode}» no topo do ecrã inicial para sincronizar as alterações deste dispositivo e voltar a ligar.',
+      availableTitle: 'Disponível offline',
+      available: 'Pode consultar os registos em cache. Se for o único administrador de um armário, também pode adicionar, editar, emprestar e devolver chaves.',
+      restrictedTitle: 'Requer ligação à Internet',
+      restricted: 'Sem ligação, só pode consultar os armários partilhados. Precisa de Internet para adicionar um armário, aderir a um armário ou convidar um administrador.',
+    },
     guideDemoCabinet: 'Armário de exemplo',
     guide: {
       steps: {
