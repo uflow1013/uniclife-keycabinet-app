@@ -119,8 +119,17 @@ export const pl = createTranslation({
     guideNext: 'Dalej',
     guideDone: 'Gotowe',
     guideNoCabinetTitle: 'Dodaj szafkę',
-    guideNoCabinetDescription: 'Nie ma jeszcze szafki z wolnym miejscem, na której można pokazać ten krok. Dodaj szafkę, otwórz ją i zarejestruj klucz.',
-    guideAddCabinetAction: 'Dodaj szafkę',
+    guideNoCabinetDescription: 'Dodaj tutaj szafkę i dotknij wolnego miejsca, aby zarejestrować klucz.',
+    offlineHelp: {
+      title: 'Informacje o trybie offline',
+      reconnectTitle: 'Jak wrócić do trybu online',
+      reconnect: 'Gdy masz dostęp do internetu, dotknij przycisku poniżej lub „%{mode}” u góry ekranu głównego, aby zsynchronizować zmiany z tego urządzenia i wrócić do trybu online.',
+      availableTitle: 'Dostępne offline',
+      available: 'Możesz przeglądać zapisane wpisy. Jeśli jesteś jedynym administratorem szafki, możesz też dodawać, edytować, wypożyczać i zwracać klucze.',
+      restrictedTitle: 'Wymagane połączenie z internetem',
+      restricted: 'Offline możesz tylko przeglądać udostępnione szafki. Aby dodać szafkę, dołączyć do niej lub zaprosić administratora, połącz się z internetem.',
+    },
+    guideDemoCabinet: 'Przykładowa szafka',
     guide: {
       steps: {
         '0': {
@@ -134,6 +143,10 @@ export const pl = createTranslation({
         '2': {
           title: 'Zarejestruj klucz',
           description: 'Dotknij wolnego miejsca, aby zarejestrować klucz w tej szafce.',
+        },
+        '3': {
+          title: 'Zaproś administratora',
+          description: 'Na karcie „Ustawienia” szafki wybierz „Wygeneruj kod QR zaproszenia”.',
         },
       },
     },
@@ -152,6 +165,11 @@ export const pl = createTranslation({
   },
   cabinetManagement: { offlineDescription: 'Połącz się z internetem, aby usunąć szafkę.' },
   cabinet: { offlineDescription: 'Ta operacja wymaga połączenia z internetem.', listTitle: 'Szafki na klucze', listSubtitle: 'Połączone produkty i aktualny stan', scanToAdd: 'Skanuj, aby dodać', searchPlaceholder: 'Szukaj szafek', emptyTitle: 'Brak szafek', emptyDescription: 'Zeskanuj kod produktu.', available: 'Dostępne', checkedOut: 'Wypożyczone', overdue: 'Po terminie', membersTitle: 'Powiązane konta', clearKeysAction: 'Wyczyść wszystkie klucze', clearKeysTitle: 'Wyczyścić wszystkie klucze?', memberActions: 'Działania członka', status: { online: 'Online', offline: 'Offline', maintenance: 'Konserwacja' }, role: { owner: 'Właściciel', admin: 'Administrator', member: 'Członek' }, segment: { overview: 'Przegląd', keys: 'Klucze', activity: 'Aktywność', settings: 'Ustawienia' } },
+  cabinetInvite: {
+    title: 'Zaproś administratora',
+    description: 'Wygeneruj jednorazowy kod QR, aby inna zalogowana osoba mogła dołączyć do tej szafki.',
+    generate: 'Wygeneruj kod QR zaproszenia',
+  },
   key: { gridTitle: 'Miejsca na klucze', searchPlaceholder: 'Szukaj nazwy lub miejsca', addKey: 'Dodaj klucz', detailsTitle: 'Szczegóły klucza', nameLabel: 'Nazwa klucza', noteLabel: 'Notatka', saveChanges: 'Zapisz zmiany', historyTitle: 'Pełna historia', status: { available: 'Dostępny', checkedOut: 'Wypożyczony', overdue: 'Po terminie', empty: 'Puste' }, filter: { all: 'Wszystkie', available: 'Dostępne', checkedOut: 'Wypożyczone', overdue: 'Po terminie', empty: 'Puste' } },
   loan: { submittingDescription: 'Możesz wrócić podczas przetwarzania wypożyczenia. Sprawdź stan klucza w szafce.', checkOutAction: 'Wypożycz klucz', returnAction: 'Zwróć klucz', borrowerName: 'Imię wypożyczającego', borrowerContactOptional: 'Kontakt (opcjonalnie)', checkedOutAt: 'Czas wypożyczenia', expectedReturnAt: 'Planowany zwrot', personalDataTitle: 'Przetwarzaj dane zgodnie z prawem', confirmCheckout: 'Potwierdź wypożyczenie', confirmReturn: 'Potwierdź zwrot' },
   activity: { title: 'Aktywność', subtitle: 'Filtruj niezmienne zdarzenia', filtersTitle: 'Filtry', operatorFilter: 'Operator', timeFilter: 'Zakres czasu', filter: { all: 'Cała aktywność', borrowed: 'Wypożyczone klucze', checkOut: 'Wypożyczenia', return: 'Zwroty', keyUpdated: 'Zmiany kluczy', admin: 'Działania administratora' }, time: { all: 'Cały okres', week: 'Ostatnie 7 dni', month: 'Ostatnie 30 dni' } },

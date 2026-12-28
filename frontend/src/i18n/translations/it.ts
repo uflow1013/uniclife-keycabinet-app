@@ -119,8 +119,17 @@ export const it = createTranslation({
     guideNext: 'Avanti',
     guideDone: 'Fine',
     guideNoCabinetTitle: 'Aggiungi un armadio',
-    guideNoCabinetDescription: 'Non c’è ancora un armadio con un posto libero per mostrarti questo passaggio. Aggiungi un armadio, aprilo e registra una chiave.',
-    guideAddCabinetAction: 'Aggiungi armadio',
+    guideNoCabinetDescription: 'Aggiungi qui un armadio e tocca un posto libero per registrare una chiave.',
+    offlineHelp: {
+      title: 'Informazioni sulla modalità offline',
+      reconnectTitle: 'Come tornare online',
+      reconnect: 'Quando hai accesso a Internet, tocca il pulsante qui sotto o «%{mode}» in alto nella Home per sincronizzare le modifiche di questo dispositivo e tornare online.',
+      availableTitle: 'Disponibile offline',
+      available: 'Puoi consultare i dati salvati nella cache. Se sei l’unico amministratore di un armadio, puoi anche aggiungere, modificare, prestare e restituire le chiavi.',
+      restrictedTitle: 'Connessione necessaria',
+      restricted: 'Gli armadi condivisi sono di sola lettura offline. Per aggiungere un armadio, unirti a uno esistente o invitare un amministratore devi essere online.',
+    },
+    guideDemoCabinet: 'Armadio di esempio',
     guide: {
       steps: {
         '0': {
@@ -134,6 +143,10 @@ export const it = createTranslation({
         '2': {
           title: 'Registra una chiave',
           description: 'Tocca un posto libero per registrare una chiave in questo armadio.',
+        },
+        '3': {
+          title: 'Invita un amministratore',
+          description: 'In «Impostazioni» dell’armadio, tocca «Genera QR di invito».',
         },
       },
     },
@@ -152,6 +165,11 @@ export const it = createTranslation({
   },
   cabinetManagement: { offlineDescription: 'Connettiti a Internet per rimuovere l’armadio.' },
   cabinet: { offlineDescription: 'Questa azione richiede una connessione a Internet.', listTitle: 'Armadi portachiavi', listSubtitle: 'Prodotti collegati e stato attuale', scanToAdd: 'Scansiona per aggiungere', searchPlaceholder: 'Cerca armadi', emptyTitle: 'Nessun armadio', emptyDescription: 'Scansiona un codice prodotto.', available: 'Disponibili', checkedOut: 'In prestito', overdue: 'In ritardo', membersTitle: 'Account collegati', clearKeysAction: 'Cancella tutte le chiavi', clearKeysTitle: 'Cancellare tutte le chiavi?', memberActions: 'Azioni membro', status: { online: 'Online', offline: 'Offline', maintenance: 'Manutenzione' }, role: { owner: 'Proprietario', admin: 'Amministratore', member: 'Membro' }, segment: { overview: 'Panoramica', keys: 'Chiavi', activity: 'Attività', settings: 'Impostazioni' } },
+  cabinetInvite: {
+    title: 'Invita un amministratore',
+    description: 'Genera un codice QR monouso per consentire a un’altra persona che ha effettuato l’accesso di unirsi a questo armadio.',
+    generate: 'Genera QR di invito',
+  },
   key: { gridTitle: 'Posti chiave', searchPlaceholder: 'Cerca nome o posto', addKey: 'Aggiungi chiave', detailsTitle: 'Dettagli chiave', nameLabel: 'Nome chiave', noteLabel: 'Nota', saveChanges: 'Salva modifiche', historyTitle: 'Cronologia completa', status: { available: 'Disponibile', checkedOut: 'In prestito', overdue: 'In ritardo', empty: 'Vuoto' }, filter: { all: 'Tutte', available: 'Disponibili', checkedOut: 'In prestito', overdue: 'In ritardo', empty: 'Vuote' } },
   loan: { submittingDescription: 'Puoi tornare indietro durante l’elaborazione. Controlla lo stato della chiave nell’armadio.', checkOutAction: 'Presta chiave', returnAction: 'Restituisci chiave', borrowerName: 'Nome del richiedente', borrowerContactOptional: 'Contatto (facoltativo)', checkedOutAt: 'Ora prestito', expectedReturnAt: 'Restituzione prevista', personalDataTitle: 'Tratta i dati lecitamente', confirmCheckout: 'Conferma prestito', confirmReturn: 'Conferma restituzione' },
   activity: { title: 'Attività', subtitle: 'Filtra eventi immutabili', filtersTitle: 'Filtri', operatorFilter: 'Operatore', timeFilter: 'Periodo', filter: { all: 'Tutte le attività', borrowed: 'Chiavi in prestito', checkOut: 'Prestiti', return: 'Restituzioni', keyUpdated: 'Modifiche chiavi', admin: 'Azioni admin' }, time: { all: 'Tutto il periodo', week: 'Ultimi 7 giorni', month: 'Ultimi 30 giorni' } },

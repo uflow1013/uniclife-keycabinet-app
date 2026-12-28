@@ -119,8 +119,17 @@ export const es = createTranslation({
     guideNext: 'Siguiente',
     guideDone: 'Terminar',
     guideNoCabinetTitle: 'Añadir un armario',
-    guideNoCabinetDescription: 'Aún no hay un armario con un hueco libre para mostrar este paso. Añade un armario, ábrelo y registra una llave.',
-    guideAddCabinetAction: 'Añadir armario',
+    guideNoCabinetDescription: 'Añade un armario aquí y pulsa un hueco libre para registrar una llave.',
+    offlineHelp: {
+      title: 'Acerca del modo sin conexión',
+      reconnectTitle: 'Cómo volver a conectarte',
+      reconnect: 'Cuando tengas internet, pulsa el botón de abajo o «%{mode}» en la parte superior de Inicio para sincronizar los cambios de este dispositivo y volver a conectarte.',
+      availableTitle: 'Disponible sin conexión',
+      available: 'Puedes consultar los registros guardados en caché. Si eres el único administrador de un armario, también puedes añadir, editar, prestar y devolver llaves.',
+      restrictedTitle: 'Requiere conexión',
+      restricted: 'Sin conexión solo puedes consultar los armarios compartidos. Necesitas internet para añadir un armario, unirte a uno o invitar a un administrador.',
+    },
+    guideDemoCabinet: 'Armario de ejemplo',
     guide: {
       steps: {
         '0': {
@@ -134,6 +143,10 @@ export const es = createTranslation({
         '2': {
           title: 'Registrar una llave',
           description: 'Pulsa un hueco libre para registrar una llave en este armario.',
+        },
+        '3': {
+          title: 'Invitar a un administrador',
+          description: 'En «Ajustes» del armario, pulsa «Generar QR de invitación».',
         },
       },
     },
@@ -152,6 +165,11 @@ export const es = createTranslation({
   },
   cabinetManagement: { offlineDescription: 'Conéctate a internet para retirar el armario.' },
   cabinet: { offlineDescription: 'Esta acción requiere conexión a internet.', listTitle: 'Armarios de llaves', listSubtitle: 'Productos conectados y estado actual', scanToAdd: 'Escanear para añadir', searchPlaceholder: 'Buscar armarios', emptyTitle: 'Aún no hay armarios', emptyDescription: 'Escanea un código de producto.', available: 'Disponibles', checkedOut: 'Prestadas', overdue: 'Vencidas', membersTitle: 'Cuentas vinculadas', clearKeysAction: 'Borrar todas las llaves', clearKeysTitle: '¿Borrar todas las llaves?', memberActions: 'Acciones del miembro', status: { online: 'En línea', offline: 'Sin conexión', maintenance: 'Mantenimiento' }, role: { owner: 'Propietario', admin: 'Administrador', member: 'Miembro' }, segment: { overview: 'Resumen', keys: 'Llaves', activity: 'Actividad', settings: 'Ajustes' } },
+  cabinetInvite: {
+    title: 'Invitar a un administrador',
+    description: 'Genera un código QR de un solo uso para que otra persona con sesión iniciada pueda unirse a este armario.',
+    generate: 'Generar QR de invitación',
+  },
   key: { gridTitle: 'Posiciones de llaves', searchPlaceholder: 'Buscar por nombre o posición', addKey: 'Añadir llave', detailsTitle: 'Detalles de la llave', nameLabel: 'Nombre', noteLabel: 'Nota', saveChanges: 'Guardar cambios', historyTitle: 'Historial completo', status: { available: 'Disponible', checkedOut: 'Prestada', overdue: 'Vencida', empty: 'Vacía' }, filter: { all: 'Todas', available: 'Disponibles', checkedOut: 'Prestadas', overdue: 'Vencidas', empty: 'Vacías' } },
   loan: { submittingDescription: 'Puedes volver mientras se procesa el préstamo. Consulta el estado de la llave en el armario.', checkOutAction: 'Prestar llave', returnAction: 'Devolver llave', borrowerName: 'Nombre del prestatario', borrowerContactOptional: 'Contacto (opcional)', checkedOutAt: 'Hora de salida', expectedReturnAt: 'Devolución prevista', personalDataTitle: 'Trata los datos de forma lícita', confirmCheckout: 'Confirmar préstamo', confirmReturn: 'Confirmar devolución' },
   activity: { title: 'Actividad', subtitle: 'Filtra eventos inmutables', filtersTitle: 'Filtros', operatorFilter: 'Operador', timeFilter: 'Periodo', filter: { all: 'Toda la actividad', borrowed: 'Llaves prestadas', checkOut: 'Préstamos', return: 'Devoluciones', keyUpdated: 'Cambios de llave', admin: 'Acciones admin' }, time: { all: 'Todo el periodo', week: 'Últimos 7 días', month: 'Últimos 30 días' } },

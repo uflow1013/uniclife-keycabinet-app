@@ -1,7 +1,7 @@
 import { Href, router, useLocalSearchParams } from 'expo-router';
 import { Dialog } from 'heroui-native/dialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, LayoutChangeEvent, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, LayoutChangeEvent, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { Cabinet, ProductSku, useApp } from '@/app-state';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -12,14 +12,13 @@ import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { UserAvatar } from '@/features/account/components/account-ui';
 import { useAppRefresh } from '@/features/app-refresh/use-app-refresh';
 import { OfflineModeBadge, OfflineSyncBanner } from '@/features/app-refresh/offline-sync-banner';
-import { shouldAutomaticallyPromptHomeGuide } from '@/features/home/home-guide';
+import { GUIDE_PREVIEW_CABINET_ID, shouldAutomaticallyPromptHomeGuide } from '@/features/home/home-guide';
 import { HomeSpotlightGuide, SpotlightRect } from '@/features/home/components/home-spotlight-guide';
+import { OfflineHelpButton } from '@/features/home/components/offline-help-button';
 import { selectCabinetManuals } from '@/features/manuals/select-cabinet-manuals';
 import { useNotifications } from '@/features/notifications/notifications-provider';
 import { useTranslation } from '@/i18n';
 import { useAppTheme } from '@/styles/theme';
-
-const GUIDE_STEPS = 3;
 
 export default function HomeRoute() {
   const params = useLocalSearchParams<{ guideStep?: string }>();
@@ -38,6 +37,10 @@ export default function HomeRoute() {
     (state.workspaceRefreshing || (state.online && refreshing));
   const cabinets = selectors.cabinetsForCurrentUser();
   const manuals = selectCabinetManuals(cabinets, selectors.skuById);
+  const { width, fontScale } = useWindowDimensions();
+  // Keep the offline label readable beside the 44-point buttons, including the optional manual.
+  const separateOfflineBadge = state.offlineMode && (width < (manuals.length ? 368 : 344) || fontScale > 1.2);
+  const compactHeader = state.offlineMode && !separateOfflineBadge;
   const borrowedKeys = selectors.borrowedKeys();
   const workspaceUnavailable = !state.offlineSnapshotAt && (state.workspaceRefreshing || !state.online);
   const [guideConfirmationVisible, setGuideConfirmationVisible] = useState(false);
@@ -51,7 +54,6 @@ export default function HomeRoute() {
   const sectionY = useRef<number[]>([]);
   const guideRequest = useRef(0);
   const guideFrame = useRef<number | undefined>(undefined);
-  const resumedGuide = useRef(false);
   const automaticGuideUserId = useRef<string | undefined>(undefined);
   const overdueCount = borrowedKeys.filter((key) => {
     const loan = state.loans.find((candidate) => candidate.keyId === key.id && candidate.status === 'active');
@@ -116,10 +118,12 @@ export default function HomeRoute() {
     setSpotlightRect(undefined);
   };
   useEffect(() => {
-    if (params.guideStep !== 'manage-cabinet' || resumedGuide.current) return;
-    resumedGuide.current = true;
-    prepareGuideStep(1);
-    router.setParams({ guideStep: undefined });
+    if (params.guideStep !== 'manage-cabinet' && params.guideStep !== 'add-cabinet') return;
+    const frame = requestAnimationFrame(() => {
+      prepareGuideStep(params.guideStep === 'add-cabinet' ? 2 : 1);
+      router.setParams({ guideStep: undefined });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [params.guideStep, prepareGuideStep]);
   useEffect(() => {
     if (
@@ -161,8 +165,8 @@ export default function HomeRoute() {
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
       <View className="bg-background">
-        <View className="mx-auto w-full max-w-content px-screen py-3">
-          <View className="flex-row items-center gap-3">
+        <View className={`mx-auto w-full max-w-content py-3 ${compactHeader && manuals.length ? 'px-2' : 'px-screen'}`}>
+          <View className={`flex-row items-center ${compactHeader ? 'gap-1' : 'gap-3'}`}>
             <Pressable
               accessibilityLabel={t('navigation.account')}
               accessibilityRole="button"
@@ -183,7 +187,7 @@ export default function HomeRoute() {
               )}
             </Pressable>
             <View className="min-w-0 flex-1 items-center justify-center">
-              <OfflineModeBadge />
+              {!separateOfflineBadge ? <OfflineModeBadge /> : null}
               {showRefreshProgress ? (
                 <ActivityIndicator
                   accessible
@@ -196,7 +200,7 @@ export default function HomeRoute() {
                 />
               ) : null}
             </View>
-            <View className="flex-row items-center justify-end gap-2">
+            <View className={`flex-row items-center justify-end ${state.offlineMode ? 'gap-1' : 'gap-2'}`}>
               {manuals.length ? (
                 <Pressable
                   accessibilityLabel={t('manuals.title')}
@@ -207,6 +211,7 @@ export default function HomeRoute() {
                   <AppIcon name="manual" size={22} tone="brand" />
                 </Pressable>
               ) : null}
+              {state.offlineMode ? <OfflineHelpButton /> : null}
               <Pressable
                 accessibilityLabel={t('home.userGuide')}
                 accessibilityRole="button"
@@ -230,6 +235,11 @@ export default function HomeRoute() {
               </Pressable>
             </View>
           </View>
+          {separateOfflineBadge ? (
+            <View className="items-center">
+              <OfflineModeBadge />
+            </View>
+          ) : null}
         </View>
       </View>
 
@@ -333,7 +343,6 @@ export default function HomeRoute() {
 
       <HomeSpotlightGuide
         description={guideStep === 2 ? t('home.guideNoCabinetDescription') : undefined}
-        nextLabel={guideStep === 2 ? t('home.guideAddCabinetAction') : undefined}
         onBack={() => prepareGuideStep(guideStep - 1)}
         onClose={closeGuide}
         onNext={() => {
@@ -341,7 +350,10 @@ export default function HomeRoute() {
             openCabinetGuide();
           } else if (guideStep === 2) {
             closeGuide();
-            router.push('/(details)/scan' as Href);
+            router.push({
+              pathname: '/cabinets/[cabinetId]',
+              params: { cabinetId: cabinets[0]?.id ?? GUIDE_PREVIEW_CABINET_ID, guide: 'invite-admin' },
+            } as Href);
           } else {
             prepareGuideStep(guideStep + 1);
           }
@@ -350,7 +362,6 @@ export default function HomeRoute() {
         rect={spotlightRect}
         step={guideStep}
         title={guideStep === 2 ? t('home.guideNoCabinetTitle') : undefined}
-        total={GUIDE_STEPS}
         visible={guideVisible}
       />
     </SafeAreaView>

@@ -7,6 +7,8 @@ import { useTranslation } from '@/i18n';
 
 export type SpotlightRect = { x: number; y: number; width: number; height: number };
 
+const GUIDE_STEPS = 4;
+
 export function HomeSpotlightGuide({
   onBack,
   onClose,
@@ -14,11 +16,9 @@ export function HomeSpotlightGuide({
   placement = 'auto',
   rect,
   description,
-  nextLabel,
-  rectOffsetY = 0,
+  onShow,
   step,
   title,
-  total,
   visible,
 }: {
   onBack: () => void;
@@ -27,11 +27,9 @@ export function HomeSpotlightGuide({
   placement?: 'auto' | 'top' | 'bottom';
   rect?: SpotlightRect;
   description?: string;
-  nextLabel?: string;
-  rectOffsetY?: number;
+  onShow?: () => void;
   step: number;
   title?: string;
-  total: number;
   visible: boolean;
 }) {
   const { t } = useTranslation();
@@ -42,20 +40,20 @@ export function HomeSpotlightGuide({
 
   const padding = 6;
   const spotlightX = Math.max(0, rect.x - padding);
-  const spotlightY = Math.max(0, rect.y + rectOffsetY - padding);
+  const spotlightY = Math.max(0, rect.y - padding);
   const spotlight = {
     x: spotlightX,
     y: spotlightY,
     width: Math.max(0, Math.min(width - spotlightX, rect.width + padding * 2)),
     height: Math.max(0, Math.min(height - spotlightY, rect.height + padding * 2)),
   };
-  const last = step === total - 1;
+  const last = step === GUIDE_STEPS - 1;
   const cardPlacement = placement === 'auto'
     ? (spotlight.y > height * 0.55 ? 'top' : 'bottom')
     : placement;
 
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
+    <Modal animationType="fade" onRequestClose={onClose} onShow={onShow} transparent visible={visible}>
       <View accessibilityViewIsModal className="flex-1" testID="home-spotlight-guide">
         <Svg height={height} pointerEvents="none" style={{ left: 0, position: 'absolute', top: 0 }} width={width}>
           <Defs>
@@ -86,7 +84,7 @@ export function HomeSpotlightGuide({
           style={cardPlacement === 'top' ? { top: insets.top + 16 } : { bottom: insets.bottom + 16 }}>
           <View className="gap-1">
             <AppText variant="caption" tone="brand">
-              {t('home.guideProgress', { current: step + 1, total })}
+              {t('home.guideProgress', { current: step + 1, total: GUIDE_STEPS })}
             </AppText>
             <AppText variant="title" tone="foreground">{title ?? t(`home.guide.steps.${step}.title` as never)}</AppText>
             <AppText tone="muted">{description ?? t(`home.guide.steps.${step}.description` as never)}</AppText>
@@ -102,7 +100,7 @@ export function HomeSpotlightGuide({
               </Pressable>
             ) : null}
             <Pressable accessibilityRole="button" className="min-h-11 justify-center rounded-control bg-brand px-5" onPress={onNext}>
-              <AppText variant="label" tone="onBrand">{nextLabel ?? t(last ? 'home.guideDone' : 'home.guideNext')}</AppText>
+              <AppText variant="label" tone="onBrand">{t(last ? 'home.guideDone' : 'home.guideNext')}</AppText>
             </Pressable>
           </View>
         </View>

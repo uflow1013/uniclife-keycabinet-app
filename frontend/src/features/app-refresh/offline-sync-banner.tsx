@@ -39,7 +39,7 @@ export function OfflineModeBadge() {
         accessibilityLabel={switching ? t('common.syncing') : `${label}, ${t('common.offlineUseSwitch')}`}
         accessibilityRole="button"
         accessibilityState={{ busy: switching, disabled: switching }}
-        className="min-h-11 max-w-full flex-row items-center gap-1.5 rounded-control px-2 active:opacity-70"
+        className="min-h-11 max-w-full flex-row items-center gap-1 rounded-control active:opacity-70"
         disabled={switching}
         onPress={() => void switchOnline()}>
         <AppIcon name="offline" size={16} tone="muted" />

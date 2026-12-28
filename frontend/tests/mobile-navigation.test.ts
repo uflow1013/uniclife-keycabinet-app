@@ -162,12 +162,12 @@ describe('simplified mobile navigation architecture', () => {
     expect(provider).toContain('offlineOverrideRef');
   });
 
-  it('provides a modal-confirmed three-step spotlight guide that enters a cabinet', () => {
+  it('provides a four-step guide with an invitation preview even without a cabinet', () => {
     const home = source('src/app/(tabs)/index.tsx');
     const guide = source('src/features/home/components/home-spotlight-guide.tsx');
     const cabinet = source('src/app/(details)/cabinets/[cabinetId]/index.tsx');
     const slotGrid = source('src/features/cabinet-prototype/components/key-slot-grid.tsx');
-    expect(home).toContain('const GUIDE_STEPS = 3');
+    expect(guide).toContain('const GUIDE_STEPS = 4');
     expect(home).toContain('testID="home-guide-button"');
     expect(home).toContain("import { Dialog } from 'heroui-native/dialog'");
     expect(home).toContain('testID="home-guide-prompt-modal"');
@@ -177,11 +177,12 @@ describe('simplified mobile navigation architecture', () => {
     expect(home).toContain("params: { cabinetId: cabinet.id, guide: 'register-key' }");
     expect(home).toContain('prepareGuideStep(2)');
     expect(home).toContain("t('home.guideNoCabinetTitle')");
+    expect(home).toContain("cabinetId: cabinets[0]?.id ?? GUIDE_PREVIEW_CABINET_ID, guide: 'invite-admin'");
     expect(home).toContain("placement={guideStep === 1 ? 'top' : 'auto'}");
     expect(home).not.toContain('setTimeout');
     expect(cabinet).toContain("params.guide === 'register-key'");
-    expect(cabinet).toContain('step={2}');
-    expect(cabinet).toContain('rectOffsetY={insets.top}');
+    expect(cabinet).toContain("params.guide === 'invite-admin'");
+    expect(cabinet).toContain('onShow={spotlightTarget?.measure}');
     expect(slotGrid).toContain('testID={spotlighted ? \'cabinet-guide-register-slot\' : undefined}');
     expect(slotGrid).not.toContain('setTimeout');
     expect(home).not.toContain('QuickAction');
@@ -195,7 +196,7 @@ describe('simplified mobile navigation architecture', () => {
     expect(guide).toContain('useSafeAreaInsets');
     expect(guide).toContain('top: insets.top + 16');
     expect(guide).toContain('if (!visible || !rect) return null');
-    expect(guide).toContain('rect.y + rectOffsetY - padding');
+    expect(guide).toContain('rect.y - padding');
   });
 
   it('routes Home notifications and Account support into the details stack', () => {
