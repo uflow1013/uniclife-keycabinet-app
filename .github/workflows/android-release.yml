@@ -15,8 +15,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-release-${{ github.ref }}
+  group: android-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build-and-publish:
@@ -73,6 +74,34 @@ jobs:
           build_url="$(node scripts/extract-eas-build-url.mjs eas-build.json)"
           curl --fail --location --retry 3 --output dist/uniclife-android.apk "$build_url"
           unzip -t dist/uniclife-android.apk >/dev/null
+
+      - name: Check out APK verification policy
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-check
+          persist-credentials: false
+          sparse-checkout: |
+            .github/android-release.json
+            scripts/verify-android-release.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Android APK verification tools
+        shell: bash
+        run: |
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$build_tools/aapt" || ! -x "$build_tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+          test -x "$build_tools/aapt"
+          test -x "$build_tools/apksigner"
+          printf '%s\n' "$build_tools" >> "$GITHUB_PATH"
+
+      - name: Verify APK before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node .release-check/scripts/verify-android-release.mjs dist/uniclife-android.apk
 
       - name: Publish GitHub Release asset
         env:

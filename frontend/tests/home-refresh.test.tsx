@@ -1,10 +1,11 @@
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 
 import HomeRoute from '../src/app/(tabs)/index';
 
 const mockRefresh = jest.fn<Promise<void>, []>();
 const mockRefreshIfStale = jest.fn<Promise<void>, unknown[]>();
-const mockActions = { refresh: mockRefresh, refreshIfStale: mockRefreshIfStale };
+const mockSetOfflineMode = jest.fn<Promise<void>, [{ enabled: boolean }]>();
+const mockActions = { refresh: mockRefresh, refreshIfStale: mockRefreshIfStale, setOfflineMode: mockSetOfflineMode };
 const mockRefreshControl = jest.fn<void, [{ onRefresh?: () => void; refreshing: boolean }]>();
 const mockSelectors = {
   cabinetsForCurrentUser: () => [{ id: 'cabinet-1', name: 'Cached Test Cabinet', skuId: 'sku-1' }],
@@ -53,6 +54,50 @@ beforeEach(() => {
   mockState = { ...initialState };
   mockRefresh.mockResolvedValue();
   mockRefreshIfStale.mockResolvedValue();
+  mockSetOfflineMode.mockResolvedValue();
+});
+
+it('shows offline help only in explicit offline mode and lets users dismiss it without reconnecting', async () => {
+  const screen = await render(<HomeRoute />);
+  expect(screen.queryByTestId('home-offline-help-button')).toBeNull();
+  mockState = { ...mockState, online: false };
+  await screen.rerender(<HomeRoute />);
+  expect(screen.queryByTestId('home-offline-help-button')).toBeNull();
+
+  mockState = { ...mockState, offlineMode: true };
+  await screen.rerender(<HomeRoute />);
+  await fireEvent.press(screen.getByRole('button', { name: 'home.offlineHelp.title' }));
+  expect(screen.getByText('home.offlineHelp.reconnect')).toBeTruthy();
+  expect(screen.getByText('home.offlineHelp.available')).toBeTruthy();
+  expect(screen.getByText('home.offlineHelp.restricted')).toBeTruthy();
+  await fireEvent.press(screen.getByText('common.cancel'));
+  expect(screen.queryByTestId('home-offline-help-modal')).toBeNull();
+  expect(mockSetOfflineMode).not.toHaveBeenCalled();
+});
+
+it('keeps offline help open on failure and prevents duplicate requests during a retry', async () => {
+  mockState = { ...mockState, online: false, offlineMode: true };
+  let finishSync!: () => void;
+  mockSetOfflineMode.mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(new Promise<void>((resolve) => { finishSync = resolve; }));
+  const screen = await render(<HomeRoute />);
+  await fireEvent.press(screen.getByTestId('home-offline-help-button'));
+  await fireEvent.press(screen.getByRole('button', { name: 'common.offlineUseSwitch' }));
+  expect(mockSetOfflineMode).toHaveBeenCalledWith({ enabled: false });
+  expect(screen.getByRole('alert')).toHaveTextContent('common.offlineNetworkUnavailableTitle');
+  await fireEvent.press(screen.getByTestId('home-offline-reconnect-button'));
+  const retry = screen.getByTestId('home-offline-reconnect-button');
+  expect(retry).toBeDisabled();
+  expect(screen.queryByRole('alert')).toBeNull();
+  await fireEvent.press(retry);
+  expect(mockSetOfflineMode).toHaveBeenCalledTimes(2);
+  await act(async () => { finishSync(); });
+  expect(screen.queryByTestId('home-offline-help-modal')).toBeNull();
+
+  mockState = { ...initialState };
+  await screen.rerender(<HomeRoute />);
+  expect(screen.queryByTestId('home-offline-help-button')).toBeNull();
+  expect(screen.getByTestId('home-guide-button')).toBeTruthy();
 });
 
 it('keeps cached cabinets visible through initial validation and only shows the cached row when it settles offline', async () => {

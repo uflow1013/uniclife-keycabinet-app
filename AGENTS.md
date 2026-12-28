@@ -114,6 +114,12 @@ backend/tests/                后端单测、集成测试和契约测试
 - 原 GitLab Codex review bot 和 GitLab CI 仅保留给历史 GitLab Merge Request 或灾备演练，不能替代 GitHub 主流程的审核与检查。
 - 修改 CI/CD、分支保护、webhook、review bot 或合并策略时，必须同步更新 `docs/ci-cd-review-bot.md`。
 
+## 移动端发布规则
+
+- 每次发布测试版或正式版前，必须先判断能否通过 EAS Update 热更新（OTA）。能满足发布目标时，优先热更新，不要先升级版本号或启动打包。
+- 对照目标安装包核查原生兼容性、平台、更新通道和 `runtimeVersion`，确认更新只覆盖预期用户。当前采用 `appVersion` 策略，热更新时保持 `expo.version` 与目标安装包一致。
+- 仅修改页面、业务逻辑、文案或静态资源时，通常可热更新。若需要变更原生模块、系统权限、原生 SDK 或安装包版本号，先说明原因再重新打包。
+
 ## 文档规则
 
 - 新增业务模块必须补充模块说明、核心流程、接口契约和权限说明。

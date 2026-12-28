@@ -85,10 +85,44 @@ version number.
    git push origin android-v1.0.0
    ```
 
-3. GitHub Actions runs `Android release`, uses the EAS `apk` profile, and
-   publishes the signed APK to the GitHub Release. The repository secret
-   `EXPO_TOKEN` must contain an Expo access token with permission to build this
-   project.
+3. GitHub Actions runs `Android release` and uses the EAS `apk` profile. The
+   repository secret `EXPO_TOKEN` must contain an Expo access token with
+   permission to build this project.
+4. The workflow verifies the downloaded APK before publishing it to GitHub
+   Releases. It checks the package name, verifies the APK signature with
+   `apksigner`, and compares the signer certificate's SHA-256 fingerprint against
+   the allowed fingerprints. The APK's `versionCode` must exceed that of the
+   most recently published `uniclife-android.apk` from a non-draft,
+   non-prerelease GitHub Release. An APK already published under the same tag can
+   be the comparison baseline. If no published APK exists, the first release
+   must pass the package and signature checks. Failure to read the release
+   history or inspect the previous APK stops publishing.
+
+### Maintaining the APK release checks
+
+The expected `packageName` and the list of allowed certificate fingerprints
+(`allowedSignerSha256`) live in
+[.github/android-release.json](../../.github/android-release.json). The list
+holds public SHA-256 certificate fingerprints. Keep the keystore, private key,
+and passwords in EAS Credentials. A maintainer taking over releases can continue
+using the existing EAS signing key.
+
+When a signing change is needed, verify the new certificate in Google Play
+Console's Android developer verification page and check that the change supports
+updates for existing installations. Use `apksigner verify --print-certs` on a
+signed APK to read its certificate SHA-256 digest. Update the allowed fingerprint
+list through the normal pull request flow (`dev` then `main`) before tagging the
+release.
+
+To check an existing APK locally, sign in to `gh`, put Android SDK Build Tools
+`aapt` and `apksigner` on `PATH`, and run the following command from the
+repository root.
+
+```bash
+node scripts/verify-android-release.mjs /path/to/new.apk
+```
+
+The command reads GitHub release history and checks the APK locally.
 
 This repository must stay publicly readable. If it is made private, anonymous
 visitors can no longer download the APK; set `ANDROID_APK_URL` in

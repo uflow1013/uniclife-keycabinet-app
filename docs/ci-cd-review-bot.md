@@ -34,8 +34,17 @@ GitHub `ytwl1013/uniclife-keycabinet-app` 是权威主仓库，负责日常开�
 
 `.github/workflows/android-release.yml` 只响应 `android-vX.Y.Z` 标签（也支持手动
 输入已有标签）。它校验标签与 `frontend/app.json` 的 `expo.version` 一致，调用
-EAS `apk` profile 生成签名 release APK，并将文件以固定名称
-`uniclife-android.apk` 上传到 GitHub Release。打印的二维码不直接指向该文件，
+EAS `apk` profile 生成签名 release APK。上传前检查 APK 的包名、有效签名及证书的
+SHA-256 指纹，并要求 `versionCode` 大于最近一次发布的正式 `uniclife-android.apk`。
+同一标签已发布的 APK 也参与比较。校验失败、无法读取发布记录或无法检查上一个 APK
+都会停止上传。首次发布时校验包名和签名。各标签的工作流统一排队执行，避免并发发布
+使用同一个旧版本号作为比较基准。
+
+预期包名和允许的公开证书指纹位于
+[.github/android-release.json](../.github/android-release.json)。发布检查使用工作流提交
+中的配置，便于手动构建较早的标签时继续检查。配置变更按 `dev`、`main` 的 PR 流程合入。
+
+通过检查的文件以固定名称 `uniclife-android.apk` 上传到 GitHub Release。打印的二维码不直接指向该文件，
 而是指向本仓库的 GitHub Pages 下载页（`https://uflow1013.github.io/uniclife-keycabinet-app/`），
 下载页的 Android 按钮再指向 `releases/latest/download/uniclife-android.apk`，因此二维码
 不需要随着版本更换，下载页也可以随时补充说明。

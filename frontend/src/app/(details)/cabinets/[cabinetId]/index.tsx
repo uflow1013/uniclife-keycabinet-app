@@ -1,14 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 
 import { useAppRefreshControl } from '@/components/ui/app-refresh-control';
 import { SwipeSegmentPager } from '@/components/ui/swipe-segment-pager';
-import { CabinetActivity, CabinetKeys, CabinetSettings } from '@/features/cabinet-prototype/components/cabinet-sections';
+import { CabinetActivity, CabinetInviteCard, CabinetKeys, CabinetSettings } from '@/features/cabinet-prototype/components/cabinet-sections';
 import { useAppRefresh } from '@/features/app-refresh/use-app-refresh';
 import { HomeSpotlightGuide, SpotlightRect } from '@/features/home/components/home-spotlight-guide';
+import { GUIDE_PREVIEW_CABINET_ID } from '@/features/home/home-guide';
+import { useSpotlightTarget } from '@/features/home/use-spotlight-target';
 import { ActionButton, Notice, ScreenHeader, SegmentControl, StatePanel } from '@/features/cabinet-prototype/components/prototype-ui';
 import { usePrototypeApp } from '@/features/cabinet-prototype/use-prototype-app';
 import { TranslationKey, useTranslation } from '@/i18n';
@@ -20,15 +21,40 @@ export default function CabinetDetailRoute() {
   const params = useLocalSearchParams<{ cabinetId: string; guide?: string }>();
   const cabinetId = Array.isArray(params.cabinetId) ? params.cabinetId[0] : params.cabinetId;
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const app = usePrototypeApp();
   const { onRefresh, refreshing } = useAppRefresh();
   const refreshControl = useAppRefreshControl({ onRefresh, refreshing });
   const [segment, setSegment] = useState<CabinetSegment>('keys');
   const [guideRect, setGuideRect] = useState<SpotlightRect>();
-  const [guideVisible, setGuideVisible] = useState(params.guide === 'register-key');
+  const [guideVisible, setGuideVisible] = useState(params.guide === 'register-key' || params.guide === 'invite-admin');
+  const spotlightTarget = useSpotlightTarget(guideVisible ? setGuideRect : undefined);
+  const preview = params.guide === 'invite-admin' && cabinetId === GUIDE_PREVIEW_CABINET_ID;
   const cabinet = app.cabinets.find((candidate) => candidate.id === cabinetId);
   const guideSlot = app.slots.find((slot) => slot.cabinetId === cabinetId && !slot.keyId);
+  const showRegistration = guideVisible && params.guide === 'register-key' && segment === 'keys' && !!guideSlot;
+  const activeSegment = guideVisible && !showRegistration ? 'settings' : segment;
+
+  const closeGuide = () => {
+    setGuideVisible(false);
+    if (preview) {
+      router.back();
+      return;
+    }
+    setSegment(activeSegment);
+    router.setParams({ guide: undefined });
+  };
+  const goBackInGuide = () => {
+    if (!showRegistration && params.guide === 'register-key' && guideSlot) {
+      setGuideRect(undefined);
+      setSegment('keys');
+      return;
+    }
+    setGuideVisible(false);
+    router.dismissTo({
+      pathname: '/(tabs)',
+      params: { guideStep: params.guide === 'invite-admin' ? 'add-cabinet' : 'manage-cabinet' },
+    });
+  };
 
   if (app.isLoading) {
     return (
@@ -47,7 +73,7 @@ export default function CabinetDetailRoute() {
     );
   }
 
-  if (!cabinet) {
+  if (!cabinet && !preview) {
     return (
       <SafeAreaView className="flex-1 bg-background">
         <ScrollView
@@ -73,7 +99,7 @@ export default function CabinetDetailRoute() {
     value,
     label: t(trKey(`cabinet.segment.${value}`)),
   }));
-  const pages = [
+  const pages = cabinet && !preview ? [
     {
       value: 'keys',
       content: (
@@ -81,9 +107,9 @@ export default function CabinetDetailRoute() {
           app={app}
           cabinet={cabinet}
           onRefresh={onRefresh}
-          onSpotlightRect={guideVisible ? setGuideRect : undefined}
+          spotlightTarget={spotlightTarget}
           refreshing={refreshing}
-          spotlightSlotId={guideVisible ? guideSlot?.id : undefined}
+          spotlightSlotId={showRegistration ? guideSlot?.id : undefined}
         />
       ),
     },
@@ -104,12 +130,13 @@ export default function CabinetDetailRoute() {
         <CabinetSettings
           app={app}
           cabinet={cabinet}
+          spotlightTarget={spotlightTarget}
           onRefresh={onRefresh}
           refreshing={refreshing}
         />
       ),
     },
-  ] as const;
+  ] as const : [];
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'left', 'right']}>
@@ -118,39 +145,47 @@ export default function CabinetDetailRoute() {
         <View className="gap-3">
           <ScreenHeader
             onBack={() => router.back()}
-            subtitle={cabinet.location}
-            title={cabinet.name}
+            subtitle={cabinet?.location}
+            title={cabinet?.name ?? t('home.guideDemoCabinet')}
           />
           {app.sessionExpired ? <Notice description={t(trKey('cabinet.sessionExpiredDescription'))} title={t(trKey('cabinet.sessionExpiredTitle'))} tone="danger" /> : null}
 
-          <SegmentControl items={segments} onChange={setSegment} value={segment} />
+          <SegmentControl items={segments} onChange={setSegment} value={activeSegment} />
         </View>
         </View>
       </View>
 
-      <View className="mx-auto min-w-0 w-full max-w-content flex-1">
-        <SwipeSegmentPager
-          onChange={setSegment}
-          pages={pages}
-          testID="cabinet-swipe-pager"
-          value={segment}
-        />
+      <View
+        className="mx-auto min-w-0 w-full max-w-content flex-1"
+        onLayout={spotlightTarget?.measure}
+        pointerEvents={guideVisible ? 'none' : 'auto'}>
+        {preview ? (
+          <View className="px-screen py-screen">
+            <CabinetInviteCard spotlightTarget={spotlightTarget} />
+          </View>
+        ) : guideVisible ? (
+          pages.find((page) => page.value === activeSegment)?.content
+        ) : (
+          <SwipeSegmentPager
+            onChange={setSegment}
+            pages={pages}
+            testID="cabinet-swipe-pager"
+            value={segment}
+          />
+        )}
       </View>
 
       <HomeSpotlightGuide
-        onBack={() => {
-          setGuideVisible(false);
-          router.replace({
-            pathname: '/(tabs)',
-            params: { guideStep: 'manage-cabinet' },
-          });
+        onBack={goBackInGuide}
+        onClose={closeGuide}
+        onNext={() => {
+          if (!showRegistration) return closeGuide();
+          setGuideRect(undefined);
+          setSegment('settings');
         }}
-        onClose={() => setGuideVisible(false)}
-        onNext={() => setGuideVisible(false)}
         rect={guideRect}
-        rectOffsetY={insets.top}
-        step={2}
-        total={3}
+        onShow={spotlightTarget?.measure}
+        step={showRegistration ? 2 : 3}
         visible={guideVisible}
       />
     </SafeAreaView>
