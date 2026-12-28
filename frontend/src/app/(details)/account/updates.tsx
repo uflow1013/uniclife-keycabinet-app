@@ -24,7 +24,7 @@ export default function UpdatesRoute() {
   const { palette } = useAppTheme();
   const { current, status, busy, action, run, reason, percent, lastChecked } = useAppUpdates();
   const version = status === 'disabled' ? Constants.expoConfig?.version : current.runtimeVersion || Constants.expoConfig?.version;
-  const updateId = current.isEmbeddedLaunch ? t('account.updates.embedded') : current.updateId;
+  const updatedAt = status !== 'disabled' && current.createdAt ? formatDateTime(current.createdAt) : undefined;
   const failed = status === 'checkFailed' || status === 'downloadFailed' || status === 'restartFailed';
   const warning = failed || status === 'previousFailure';
   const done = status === 'ready' || status === 'latest';
@@ -43,12 +43,7 @@ export default function UpdatesRoute() {
       {current.isEmergencyLaunch ? <FeedbackBanner message={t('account.updates.launchFailed')} tone="warning" /> : null}
       <AccountSection title={t('account.updates.current')} icon="info">
         {version ? <VersionField label={t('account.updates.appVersion')} value={version} /> : null}
-        {status !== 'disabled' && updateId ? (
-          <VersionField label={t('account.updates.updateId')} value={updateId} />
-        ) : null}
-        {status !== 'disabled' && current.createdAt && !current.isEmbeddedLaunch ? (
-          <VersionField label={t('account.updates.publishedAt')} value={formatDateTime(current.createdAt)} />
-        ) : null}
+        {updatedAt ? <VersionField label={t('account.updates.updatedAt')} value={updatedAt} /> : null}
       </AccountSection>
 
       <AccountSection title={t('account.updates.status')} icon="download">
