@@ -135,6 +135,14 @@ The native app icon is `src/assets/images/keycabinet_app_logo.png` (1024 × 1024
 opaque PNG), configured in `app.json`. Icon and native permission/module changes
 require a new binary; Metro reloads do not update the installed app icon.
 
+Signed-in users can open Account → App settings → Check for updates to see the
+running EAS update ID, publication time, download progress and failure details.
+This screen uses `expo-updates` for the installed channel and runtime. It also
+works in manual offline mode when the device has internet access. Checking or
+downloading leaves the workspace offline. The user can restart to apply a
+download or wait for the next cold start. Expo Go and web show an unavailable
+state. No backend endpoint or extra permission is required.
+
 Customer-support replies use `expo-notifications` for a system banner, app-icon
 badge, and deep link into the conversation. Run `eas init`, configure APNs/FCM
 credentials, and use a notification-enabled development or production build;
