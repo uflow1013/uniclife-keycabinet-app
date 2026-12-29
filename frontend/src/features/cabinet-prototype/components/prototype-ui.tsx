@@ -3,13 +3,15 @@ import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 
 import { AppIcon, AppIconName } from '@/components/ui/app-icon';
 import { AppText, AppTextTone } from '@/components/ui/app-text';
+import { useTranslation } from '@/i18n';
 import { useAppTheme } from '@/styles/theme';
 
 export function ScreenHeader({ title, subtitle, onBack, action }: { title: string; subtitle?: string; onBack?: () => void; action?: ReactNode }) {
+  const { t } = useTranslation();
   return (
     <View className="flex-row items-center gap-3">
       {onBack ? (
-        <Pressable accessibilityLabel={title} accessibilityRole="button" className="h-11 w-11 items-center justify-center rounded-pill border border-line bg-surface active:opacity-70" onPress={onBack}>
+        <Pressable accessibilityLabel={t('auth.common.back')} accessibilityRole="button" className="h-11 w-11 items-center justify-center rounded-pill border border-line bg-surface active:opacity-70" onPress={onBack}>
           <AppIcon name="back" size={23} tone="brand" />
         </Pressable>
       ) : null}
