@@ -29,7 +29,7 @@ describe('authentication navigation', () => {
     const authLayout = source('src/app/(auth)/_layout.tsx');
 
     expect(entry).toContain('<Redirect href="/(auth)/sign-in" />');
-    expect(authLayout).toContain("initialRouteName: 'sign-in'");
+    expect(authLayout).toContain("anchor: 'sign-in'");
     expect(authLayout).not.toContain('name="welcome"');
     expect(existsSync(resolve(__dirname, '../src/app/(auth)/welcome.tsx'))).toBe(false);
   });

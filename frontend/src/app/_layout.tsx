@@ -19,7 +19,7 @@ import { useAppTheme } from '@/styles/theme';
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export const unstable_settings = {
-  initialRouteName: 'index',
+  anchor: 'index',
 };
 
 function AppNavigation() {

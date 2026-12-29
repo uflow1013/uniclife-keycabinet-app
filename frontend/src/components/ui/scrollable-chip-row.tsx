@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { LayoutChangeEvent, ScrollView, View } from 'react-native';
+import { LayoutChangeEvent, ScrollView, type ScrollViewInstance, View } from 'react-native';
 
 type ItemLayout = { width: number; x: number };
 
@@ -18,7 +18,7 @@ export function ScrollableChipRow<T>({
   selectedValue,
   testID,
 }: ScrollableChipRowProps<T>) {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const itemLayouts = useRef(new Map<string, ItemLayout>());
   const [containerWidth, setContainerWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);

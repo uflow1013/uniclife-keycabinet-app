@@ -1,7 +1,7 @@
 import { Href, router, useLocalSearchParams } from 'expo-router';
 import { Dialog } from 'heroui-native/dialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, LayoutChangeEvent, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, LayoutChangeEvent, Pressable, ScrollView, type ScrollViewInstance, useWindowDimensions, View, type ViewInstance } from 'react-native';
 
 import { Cabinet, ProductSku, useApp } from '@/app-state';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -47,10 +47,10 @@ export default function HomeRoute() {
   const [guideStep, setGuideStep] = useState(0);
   const [guideVisible, setGuideVisible] = useState(false);
   const [spotlightRect, setSpotlightRect] = useState<SpotlightRect>();
-  const scrollRef = useRef<ScrollView>(null);
-  const activeLoansGuideRef = useRef<View>(null);
-  const cabinetsGuideRef = useRef<View>(null);
-  const addCabinetGuideRef = useRef<View>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const activeLoansGuideRef = useRef<ViewInstance>(null);
+  const cabinetsGuideRef = useRef<ViewInstance>(null);
+  const addCabinetGuideRef = useRef<ViewInstance>(null);
   const sectionY = useRef<number[]>([]);
   const guideRequest = useRef(0);
   const guideFrame = useRef<number | undefined>(undefined);

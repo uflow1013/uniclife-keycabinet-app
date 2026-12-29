@@ -9,14 +9,14 @@ describe('workspace lockfile', () => {
     ) as { dependencies: Record<string, string> };
     const lockfile = readFileSync(resolve(workspaceRoot, 'pnpm-lock.yaml'), 'utf8');
     const expected = {
-      '@gorhom/bottom-sheet': '5.2.9',
-      '@react-native-community/datetimepicker': '9.1.0',
-      'react-native-pager-view': '8.0.2',
+      '@gorhom/bottom-sheet': '5.2.14',
+      '@react-native-community/datetimepicker': '9.2.1',
+      'react-native-pager-view': '9.0.7',
       'react-native-qrcode-svg': '6.3.21',
-      'react-native-svg': '15.15.4',
+      'react-native-svg': '15.16.0',
       'tailwind-merge': '3.4.0',
       'tailwind-variants': '3.2.2',
-      uniwind: '1.10.0',
+      uniwind: '1.14.1',
     } as const;
 
     Object.entries(expected).forEach(([dependency, version]) => {
