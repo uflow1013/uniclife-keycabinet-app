@@ -202,9 +202,11 @@ export function AuthPrimaryButton({
   onPress,
 }: AuthPrimaryButtonProps) {
   const isDisabled = disabled || busy;
+  const actionLabel = busy ? busyLabel : label;
 
   return (
     <Pressable
+      accessibilityLabel={actionLabel}
       accessibilityRole="button"
       accessibilityState={{ busy, disabled: isDisabled }}
       className={`min-h-12 flex-row items-center justify-center gap-2 rounded-control bg-brand px-5 py-3 active:opacity-75 ${
@@ -213,7 +215,7 @@ export function AuthPrimaryButton({
       disabled={isDisabled}
       onPress={onPress}>
       <AppText className="text-center" variant="label" tone="onBrand">
-        {busy ? busyLabel : label}
+        {actionLabel}
       </AppText>
       {!busy ? <AppIcon name="arrowForward" size={19} tone="onBrand" /> : null}
     </Pressable>
@@ -230,6 +232,7 @@ type AuthSecondaryButtonProps = {
 export function AuthSecondaryButton({ danger = false, icon, label, onPress }: AuthSecondaryButtonProps) {
   return (
     <Pressable
+      accessibilityLabel={label}
       accessibilityRole="button"
       className="min-h-12 flex-row items-center justify-center gap-2 rounded-control border border-line bg-surface px-5 py-3 active:opacity-70"
       onPress={onPress}>

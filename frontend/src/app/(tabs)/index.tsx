@@ -295,6 +295,7 @@ export default function HomeRoute() {
             </View>
           ) : null}
           <Pressable
+            accessibilityLabel={t('home.addCabinet')}
             accessibilityRole="button"
             className="min-h-[50px] flex-row items-center justify-center gap-2 rounded-control border border-brand bg-brand-soft px-4 active:opacity-75"
             collapsable={false}

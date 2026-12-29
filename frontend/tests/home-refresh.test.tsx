@@ -57,6 +57,11 @@ beforeEach(() => {
   mockSetOfflineMode.mockResolvedValue();
 });
 
+it('announces the add-cabinet action without the scanner icon name', async () => {
+  const screen = await render(<HomeRoute />);
+  expect(screen.getByRole('button', { name: 'home.addCabinet' })).toBe(screen.getByTestId('home-add-cabinet'));
+});
+
 it('shows offline help only in explicit offline mode and lets users dismiss it without reconnecting', async () => {
   const screen = await render(<HomeRoute />);
   expect(screen.queryByTestId('home-offline-help-button')).toBeNull();

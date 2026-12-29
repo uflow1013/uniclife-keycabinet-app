@@ -15,5 +15,14 @@ const materialNames: Record<AppIconName, ComponentProps<typeof MaterialIcons>['n
 
 export function MaterialAppIcon({ color, name, size = 24, tone = 'content' }: AppIconProps) {
   const { palette } = useAppTheme();
-  return <MaterialIcons color={color ?? palette[tone]} name={materialNames[name]} size={size} />;
+  // MaterialIcons renders a font glyph. Only the owning control should be read.
+  return (
+    <MaterialIcons
+      accessible={false}
+      aria-hidden
+      color={color ?? palette[tone]}
+      name={materialNames[name]}
+      size={size}
+    />
+  );
 }

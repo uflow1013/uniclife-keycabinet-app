@@ -201,6 +201,7 @@ export function SettingsAction({
 }) {
   return (
     <Pressable
+      accessibilityLabel={detail ? `${label} ${detail}` : label}
       accessibilityRole="button"
       accessibilityState={{ disabled, selected }}
       className={`min-h-16 flex-row items-center gap-4 rounded-control px-3 py-3 active:bg-brand-soft active:opacity-80 ${
@@ -290,6 +291,7 @@ export function ChoiceChip({
 }) {
   return (
     <Pressable
+      accessibilityLabel={label}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected, selected }}
       className={`min-h-12 flex-row items-center justify-between rounded-control border px-4 py-3 active:opacity-70 ${
