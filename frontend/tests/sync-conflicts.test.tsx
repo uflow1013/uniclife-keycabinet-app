@@ -34,6 +34,9 @@ jest.mock('@/i18n', () => ({
   }),
 }));
 jest.mock('@/components/ui/app-icon', () => ({ AppIcon: () => null }));
+jest.mock('@/features/cabinet-prototype/components/key-form-container', () => ({
+  KeyFormContainer: jest.requireActual('react-native').View,
+}));
 jest.mock('@/components/ui/date-time-field', () => {
   const { TextInput } = jest.requireActual('react-native');
   return {

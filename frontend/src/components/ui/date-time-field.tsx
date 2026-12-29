@@ -1,7 +1,7 @@
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Dialog } from 'heroui-native/dialog';
 import { useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Keyboard, Platform, Pressable, View } from 'react-native';
 
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText } from '@/components/ui/app-text';
@@ -39,6 +39,7 @@ export function DateTimeField({
   const [draft, setDraft] = useState(() => pickerDate(current ?? new Date(), pickerMinimumDate, pickerMaximumDate));
 
   const openPicker = () => {
+    Keyboard.dismiss();
     setDraft(pickerDate(current ?? new Date(), pickerMinimumDate, pickerMaximumDate));
     setAndroidStage('date');
     setOpen(true);

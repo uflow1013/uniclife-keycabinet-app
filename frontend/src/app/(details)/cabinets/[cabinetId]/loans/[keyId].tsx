@@ -102,8 +102,9 @@ export default function CheckOutKeyRoute() {
     setErrors((current) => ({ ...current, checkedOutAt: '', expectedReturnAt: '' }));
   };
 
-  const setQuickReturn = (days: QuickReturnDays) => {
-    setExpectedReturnAt(addLocalDays(checkedOutAt, days));
+  const setQuickReturn = (days?: QuickReturnDays) => {
+    Keyboard.dismiss();
+    setExpectedReturnAt(days ? addLocalDays(checkedOutAt, days) : undefined);
     setQuickReturnDays(days);
     setErrors((current) => ({ ...current, expectedReturnAt: '' }));
   };
@@ -190,14 +191,10 @@ export default function CheckOutKeyRoute() {
                     onPress={() => setQuickReturn(days)}
                     selected={quickReturnDays === days}
                   />
-              ))}
-              <FilterChip
+                ))}
+                <FilterChip
                   label={t(trKey('loan.quickNoExpectedReturn'))}
-                  onPress={() => {
-                    setExpectedReturnAt(undefined);
-                    setQuickReturnDays(undefined);
-                    setErrors((current) => ({ ...current, expectedReturnAt: '' }));
-                  }}
+                  onPress={() => setQuickReturn()}
                   selected={!expectedReturnAt}
                 />
               </View>
