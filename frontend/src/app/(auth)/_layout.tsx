@@ -4,7 +4,7 @@ import { useTranslation } from '@/i18n';
 import { useAppTheme } from '@/styles/theme';
 
 export const unstable_settings = {
-  initialRouteName: 'sign-in',
+  anchor: 'sign-in',
 };
 
 export default function AuthLayout() {

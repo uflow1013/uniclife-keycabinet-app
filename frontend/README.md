@@ -1,6 +1,6 @@
 # UnicLife Key Cabinet Frontend
 
-Expo SDK 57 React Native app for the UnicLife key cabinet product.
+Expo SDK 58 and React Native 0.88 app for the UnicLife key cabinet product.
 
 Native build configuration helpers live in `plugins/`. The camera permission
 plugin runs last so photo-picker configuration cannot remove the Android camera

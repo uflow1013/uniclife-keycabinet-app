@@ -167,7 +167,11 @@ pnpm dlx eas-cli@latest submit --platform ios --profile production --id <build-i
 TestFlight 确认 Apple 处理结果，先验证内部测试，再处理外部测试审核。新构建不会
 自动解决前一版的审核拒绝意见。
 
-SDK 57 测试重点：安装后的钥匙柜图标、首次允许相机后扫码、在系统设置允许相机后
+Expo SDK 58 的 iOS 生产构建使用 `macos-tahoe-26.6-xcode-27.2` 镜像。升级原生运行时须同步提升
+`expo.version`，避免新旧安装包共用热更新。上传前核对 IPA 中的 Xcode 和 iOS SDK 版本、
+场景配置、更新通道、运行时版本和内置功能。验证冷启动、从后台返回及窗口尺寸变化。
+
+测试重点包括安装后的钥匙柜图标、首次允许相机后扫码、在系统设置允许相机后
 返回 App、首次允许联网和断网重连后的数据恢复，以及注册前查看协议再返回表单。
 图标来自 `frontend/src/assets/images/keycabinet_app_logo.png`，原生资源更新必须安装新构建。
 

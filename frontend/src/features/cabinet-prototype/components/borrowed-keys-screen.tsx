@@ -184,7 +184,7 @@ export function BorrowedKeysScreen() {
             <AppText className="px-screen pb-2" variant="caption" tone="muted">
               {t('common.offlineSharedReadOnly')}
             </AppText>
-          ) : null}
+          ) : undefined}
           renderItem={({ item }) => (
             <View className="px-screen pb-2">
               <BorrowedKeyCard
