@@ -15,12 +15,13 @@ const trKey = (key: string) => key as TranslationKey;
 export default function KeyDetailRoute() {
   const params = useLocalSearchParams<{ cabinetId: string; keyId: string }>();
   const cabinetId = first(params.cabinetId);
-  const keyId = first(params.keyId);
+  const routeKeyId = first(params.keyId);
   const { locale, t } = useTranslation();
   const app = usePrototypeApp();
+  const keyId = app.syncedIds?.get(routeKeyId) ?? routeKeyId;
   const cabinet = app.cabinets.find((candidate) => candidate.id === cabinetId);
   const key = app.keys.find((candidate) => candidate.id === keyId && candidate.cabinetId === cabinetId);
-  const keyDraftSource = JSON.stringify([key?.id, key?.name, key?.note]);
+  const keyDraftSource = JSON.stringify([routeKeyId, key?.name, key?.note]);
   const [draftSource, setDraftSource] = useState(keyDraftSource);
   const [name, setName] = useState(key?.name ?? '');
   const [note, setNote] = useState(key?.note ?? '');

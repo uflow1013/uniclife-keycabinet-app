@@ -21,9 +21,10 @@ type QuickReturnDays = (typeof quickReturnOptions)[number];
 export default function CheckOutKeyRoute() {
   const params = useLocalSearchParams<{ cabinetId: string; keyId: string }>();
   const cabinetId = first(params.cabinetId);
-  const keyId = first(params.keyId);
+  const routeKeyId = first(params.keyId);
   const { t } = useTranslation();
   const app = usePrototypeApp();
+  const keyId = app.syncedIds?.get(routeKeyId) ?? routeKeyId;
   const cabinet = app.cabinets.find((candidate) => candidate.id === cabinetId);
   const key = app.keys.find((candidate) => candidate.id === keyId && candidate.cabinetId === cabinetId);
   const offlineActionsBlocked = app.isOffline && !app.offlineKeyWorkCabinetIds.includes(cabinetId);
