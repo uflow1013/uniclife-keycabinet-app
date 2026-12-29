@@ -228,7 +228,9 @@ export function AccountScreen() {
           <ConfirmationPanel
             cancelLabel={t('common.cancel')}
             confirmLabel={pending === 'sign-out' ? t('auth.common.working') : t('account.signOut')}
-            description={currentUser.email}
+            description={state.offlinePendingCount || state.offlineConflictCount
+              ? `${currentUser.email}\n${t('common.pendingSignOutWarning')}`
+              : currentUser.email}
             disabled={pending === 'sign-out'}
             onCancel={() => setConfirmSignOut(false)}
             onConfirm={() => void signOut()}

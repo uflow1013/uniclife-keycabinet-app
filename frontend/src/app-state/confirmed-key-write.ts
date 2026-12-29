@@ -8,6 +8,7 @@ type LoanReceipt = KeyReceipt & { event: CabinetEvent };
 
 export type ConfirmedKeyWrite =
   | { type: 'add'; result: KeyReceipt }
+  | { type: 'update'; result: KeyReceipt }
   | { type: 'checkout'; result: LoanReceipt; input: CheckoutKeyRequest }
   | { type: 'return'; result: LoanReceipt };
 
@@ -21,7 +22,7 @@ export function applyConfirmedKeyWrite(state: AppState, write: ConfirmedKeyWrite
 
   let loans = state.loans;
   let events = state.events;
-  if (write.type !== 'add') {
+  if (write.type === 'checkout' || write.type === 'return') {
     const { event } = write.result;
     const loanId = event.relatedLoanId;
     if (!events.some((item) => item.id === event.id)) events = [event, ...events];

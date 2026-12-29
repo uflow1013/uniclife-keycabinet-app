@@ -3,7 +3,9 @@ import type { CabinetEvent, Key } from '@uniclife/shared';
 import { ApiError } from '../src/api/client';
 import type { OfflineOperation } from '../src/api/offline-storage';
 import { conflictRoots, resolveConflict } from '../src/app-state/offline-conflicts';
+import { applyReceipt, resolveOperationIds } from '../src/app-state/offline-receipt';
 import { replayOfflineOperations } from '../src/app-state/offline-replay';
+import type { AppState } from '../src/app-state/types';
 
 jest.mock('@/api/config', () => ({
   apiConfig: { appEnvironment: 'dev', baseUrl: 'http://127.0.0.1:4000/api/v1' },
@@ -140,7 +142,7 @@ function setup() {
     getCheckoutResult: jest.fn().mockResolvedValue({ loanId: serverLoanId, keyId: serverKeyId }),
     getCabinet: jest.fn().mockResolvedValue({ cabinet: { id: cabinetId, version: 10 }, keys: [serverKey] }),
   } satisfies jest.Mocked<ReplayOptions['api']>;
-  const persist = jest.fn<Promise<void>, [OfflineOperation[]]>().mockResolvedValue();
+  const persist = jest.fn<Promise<void>, Parameters<ReplayOptions['persist']>>().mockResolvedValue();
   const replay = (
     operations: OfflineOperation[],
     options: Pick<ReplayOptions, 'legacyReturnLoanIds' | 'shouldContinue' | 'onlyId'> = {},
@@ -176,11 +178,78 @@ describe('offline synchronization replay', () => {
       { ...returned, keyId: serverKeyId },
       { ...update, keyId: serverKeyId },
       { ...remove, keyId: serverKeyId },
-    ]);
+    ], { operation: add, key: serverKey, cabinetVersion: 5 });
     expect(persist).toHaveBeenNthCalledWith(2, [
       { ...update, keyId: serverKeyId },
       { ...remove, keyId: serverKeyId },
+    ], {
+      operation: { ...checkout, keyId: serverKeyId },
+      loanId: serverLoanId,
+      returned: { ...returned, keyId: serverKeyId },
+    });
+  });
+
+  it('remaps a later edit and return without reopening the loan or losing local changes', async () => {
+    const { api, persist, replay } = setup();
+    const returned = returnKey(localKeyId, localLoanId);
+    const updatedAt = returned.input.returnedAt!;
+    const editedKey = { ...serverKey, id: localKeyId, note: 'Top drawer', updatedAt };
+    const event = { ...checkoutEvent, id: 'local-checkout', keyId: localKeyId, relatedLoanId: localLoanId };
+    const loan = {
+      id: localLoanId, keyId: localKeyId, cabinetId, borrowerName: 'Alex', operatorId: actorUserId,
+      checkedOutAt: createdAt, checkoutEventId: event.id, status: 'returned' as const, returnedAt: updatedAt,
+      returnOperatorId: actorUserId, returnEventId: 'local-return',
+    };
+    let state: AppState = {
+      hydrated: true, workspaceRefreshing: false, currentUserId: actorUserId, currentUser: null,
+      sessionStatus: 'authenticated', online: true, offlineMode: false, offlineSyncStatus: 'syncing',
+      offlineSnapshotAt: createdAt, offlinePendingCount: 4, offlineConflictCount: 0, offlineRetryPending: true,
+      now: updatedAt, version: 8, users: [], skus: [], qrs: [], memberships: [], feedbackThreads: [],
+      cabinets: [{
+        id: cabinetId, skuId: 'sku-offline', deviceUuid: '5472b808-8641-48c6-a35c-f3da0ef0354b',
+        name: 'Workshop', location: '', timeZone: 'Asia/Shanghai', status: 'online',
+        lastSyncedAt: createdAt, createdAt, version: 8,
+      }],
+      slots: [{ id: slotId, cabinetId, position: 1, keyId: localKeyId }],
+      keys: [editedKey], loans: [loan],
+      events: [event, { ...event, id: loan.returnEventId, type: 'return', occurredAt: updatedAt }],
+    };
+    // The return and edit were saved after replay read its queue.
+    const saveReceipt: ReplayOptions['persist'] = async (_remaining, receipt) => {
+      if (receipt) state = applyReceipt(state, receipt);
+    };
+    persist.mockImplementation(saveReceipt);
+    await replay([addKey(), checkoutKey()]);
+
+    expect(persist).toHaveBeenNthCalledWith(2, [], {
+      operation: checkoutKey(serverKeyId), loanId: serverLoanId, returned: undefined,
+    });
+    expect(state.cabinets[0].version).toBe(8);
+    expect(state.keys).toEqual([{ ...editedKey, id: serverKeyId }]);
+    expect(state.slots[0].keyId).toBe(serverKeyId);
+    expect(state.loans).toEqual([{ ...loan, id: serverLoanId, keyId: serverKeyId }]);
+    expect(state.events).toMatchObject([
+      { keyId: serverKeyId, relatedLoanId: serverLoanId },
+      { keyId: serverKeyId, relatedLoanId: serverLoanId },
     ]);
+    const next = [returned, updateKey()].map(op => resolveOperationIds(op, state.syncedIds));
+    expect(next).toEqual([returnKey(serverKeyId, serverLoanId), updateKey(serverKeyId)]);
+    await replay(next);
+    expect(api.returnKey).toHaveBeenCalledWith(token, serverKeyId, returnKey(serverKeyId, serverLoanId).input);
+    expect(api.getKeyCreationResult).not.toHaveBeenCalled();
+    expect(api.getCheckoutResult).not.toHaveBeenCalled();
+  });
+
+  it('does not remap a matching temporary ID belonging to another cabinet or account', async () => {
+    const { persist, replay } = setup();
+    const add = addKey();
+    const otherCabinet = { ...checkoutKey(), cabinetId: otherCabinetId };
+    const otherUser = { ...updateKey(), actorUserId: 'other-user' };
+    const result = await replay([add, otherCabinet, otherUser], { onlyId: add.id });
+    expect(result.operations).toEqual([otherCabinet, otherUser]);
+    expect(persist).toHaveBeenCalledWith([otherCabinet, otherUser], {
+      operation: add, key: serverKey, cabinetVersion: 5,
+    });
   });
 
   it('resumes from the persisted key remap after the next request times out', async () => {
@@ -194,6 +263,10 @@ describe('offline synchronization replay', () => {
       operations: [{ ...checkout, keyId: serverKeyId }],
       retryPending: true,
       hadProgress: true,
+    });
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledWith(interrupted.operations, {
+      operation: addKey(), key: serverKey, cabinetVersion: 5,
     });
     const [savedOperations] = persist.mock.calls.at(-1)!;
     const restarted = await replay(savedOperations);
@@ -270,7 +343,7 @@ describe('offline synchronization replay', () => {
       checkout: { ...checkout.input, checkedOutAt: checkout.createdAt },
       returned: { requestId: returned.id, returnedAt: returned.input.returnedAt },
     });
-    expect(persist.mock.calls).toEqual([[[]]]);
+    expect(persist.mock.calls).toEqual([[[], { operation: checkout, loanId: serverLoanId, returned }]]);
     expect(api.returnKey).not.toHaveBeenCalled();
   });
 
@@ -349,10 +422,14 @@ describe('offline synchronization replay', () => {
     const state = { cabinets: [], keys: [], slots: [free] };
     expect(resolveConflict(queue, addition.id, { type: 'move', slotId }, state)).toBeNull();
     const moved = resolveConflict(queue, addition.id, { type: 'move', slotId: free.id }, state)!;
+    const movedKey = { ...serverKey, slotId: free.id };
+    api.addKey.mockResolvedValueOnce({ key: movedKey, cabinetVersion: 5 });
     await replay(moved, { onlyId: addition.id });
     expect(api.addKey).toHaveBeenCalledWith(token, cabinetId, { ...addition.input, slotId: free.id });
     expect(api.syncLoan).not.toHaveBeenCalled();
-    expect(persist).toHaveBeenCalledWith([{ ...checkout, keyId: serverKeyId }]);
+    expect(persist).toHaveBeenCalledWith([{ ...checkout, keyId: serverKeyId }], {
+      operation: moved[0], key: movedKey, cabinetVersion: 5,
+    });
   });
 
   it('checks the version the user saw before keeping an edit and leaves other fields alone', () => {

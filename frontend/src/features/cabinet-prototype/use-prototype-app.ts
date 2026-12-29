@@ -349,6 +349,7 @@ export function usePrototypeApp(): PrototypeApp {
       offlineSyncStatus: state.offlineSyncStatus === 'syncing' || state.offlineSyncStatus === 'success' || state.offlineSyncStatus === 'conflict'
         ? state.offlineSyncStatus
         : 'idle',
+      syncedIds: app.state.syncedIds,
       offlinePendingCount: number(state.offlinePendingCount),
       offlineConflictCount: number(state.offlineConflictCount),
       offlineWritableCabinetIds,
