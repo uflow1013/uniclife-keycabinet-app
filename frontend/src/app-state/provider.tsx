@@ -948,10 +948,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (nextState !== current) await persistOfflineSnapshot(nextState, userId);
     });
 
-    await enqueueRefresh(async () => {
-      await recovery;
-      if (!isCurrentSession()) return;
-      await cacheReceipt();
+    const refreshWorkspace = async () => {
       if (!isCurrentSession()) return;
       try {
         await performRefresh({}, modeRevision);
@@ -961,6 +958,18 @@ export function AppProvider({ children }: PropsWithChildren) {
       }
       // The paginated histories can omit the receipt if another workspace read failed.
       if (!stateRef.current.online) await cacheReceipt();
+    };
+
+    await enqueueRefresh(async () => {
+      await recovery;
+      if (!isCurrentSession()) return;
+      await cacheReceipt();
+      if (write.type === 'checkout') {
+        // Show the confirmed loan now and keep the follow-up read behind older reads.
+        void enqueueRefresh(refreshWorkspace).catch(() => undefined);
+      } else {
+        await refreshWorkspace();
+      }
     });
   }, [enqueueRefresh, performRefresh, persistOfflineSnapshot, persistRemoteSnapshot, updateState, withOfflineStorage]);
 
@@ -1858,6 +1867,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       try {
         confirmed = await backendApi.checkoutKey(token, keyId, offlineInput);
       } catch (error) {
+        if (tokenRef.current !== token || stateRef.current.currentUserId !== userId) throw error;
         if (isNetworkApiError(error) && userId && key && cabinet && isOfflineWriteAllowed(stateRef.current, cabinet.id, userId, startedInOnlineMode)) {
           const applied = await enqueueOfflineOperation({
             id: offlineInput.requestId,
