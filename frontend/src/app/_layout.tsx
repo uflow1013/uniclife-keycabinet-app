@@ -46,7 +46,7 @@ function AppNavigation() {
           <Stack.Protected guard={!authenticated}>
             <Stack.Screen name="(auth)" options={{ headerShown: false,headerShadowVisible: false }} />
           </Stack.Protected>
-          <Stack.Protected guard={authenticated}>
+          <Stack.Protected guard={authenticated} redirectTo="(auth)">
             <Stack.Screen name="onboarding" options={{ headerShown: false,headerShadowVisible: false }} />
             <Stack.Screen name="(tabs)" options={{ gestureEnabled: false, headerShown: false, headerShadowVisible: false }} />
             <Stack.Screen name="(details)" options={{ headerShown: false,headerShadowVisible: false }} />

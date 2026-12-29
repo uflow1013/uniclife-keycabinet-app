@@ -609,6 +609,24 @@ describe('persisted session recovery', () => {
     expect(result.current.state.offlineSnapshotAt).not.toBeNull();
   });
 
+  it('clears the local session for the auth guard even when remote sign-out fails', async () => {
+    mockSession.mockResolvedValueOnce({ user });
+    const failedRequest = new ApiError(404, 'NOT_FOUND', 'Sign-out failed');
+    mockSignOut.mockRejectedValueOnce(failedRequest);
+    const { result } = await renderSession();
+    expect(result.current.state.sessionStatus).toBe('authenticated');
+
+    await act(async () => {
+      await expect(result.current.actions.signOut()).rejects.toBe(failedRequest);
+    });
+
+    expect(mockClearSessionToken).toHaveBeenCalledTimes(1);
+    expect(mockClearSessionUser).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toMatchObject({
+      hydrated: true, sessionStatus: 'anonymous', currentUserId: null, cabinets: [],
+    });
+  });
+
   it('keeps the user signed out when background startup validation completes afterwards', async () => {
     const session = deferred<{ user: CurrentUserAccount }>();
     mockSession.mockReturnValueOnce(session.promise);

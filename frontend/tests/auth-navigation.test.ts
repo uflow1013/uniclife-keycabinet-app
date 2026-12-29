@@ -20,7 +20,7 @@ describe('authentication navigation', () => {
 
     expect(rootLayout).toContain("const authenticated = state.sessionStatus === 'authenticated'");
     expect(rootLayout).toContain('<Stack.Protected guard={!authenticated}>');
-    expect(rootLayout).toContain('<Stack.Protected guard={authenticated}>');
+    expect(rootLayout).toContain('<Stack.Protected guard={authenticated} redirectTo="(auth)">');
     expect(rootLayout).toContain('name="(tabs)" options={{ gestureEnabled: false');
   });
 
