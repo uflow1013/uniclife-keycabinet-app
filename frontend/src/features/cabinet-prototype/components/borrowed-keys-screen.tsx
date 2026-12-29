@@ -2,6 +2,7 @@ import { Href, router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, SectionList, View } from 'react-native';
 
+import { isApiError } from '@/api/client';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText } from '@/components/ui/app-text';
 import { DateRangePickerModal } from '@/components/ui/date-range-picker-modal';
@@ -110,10 +111,12 @@ export function BorrowedKeysScreen() {
         description: t(trKey('loan.returnedDescription')),
         confirmLabel: t(trKey('loan.done')),
       });
-    } catch {
+    } catch (error) {
       await confirmation.present({
         title: t(trKey('loan.actionFailedTitle')),
-        description: t(trKey('loan.actionFailedDescription')),
+        description: isApiError(error) && error.code === 'LOAN_TIME_INVALID'
+          ? t('conflicts.invalid')
+          : t(trKey('loan.actionFailedDescription')),
         confirmLabel: t(trKey('loan.done')),
         tone: 'danger',
       });

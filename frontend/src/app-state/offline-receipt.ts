@@ -3,7 +3,7 @@ import type { Key } from '@uniclife/shared';
 import type { OfflineOperation } from '@/api/offline-storage';
 
 import { uniqueById } from './collections';
-import type { ConfirmedKeyWrite } from './confirmed-key-write';
+import { applyConfirmedKeyWrite, type ConfirmedKeyWrite } from './confirmed-key-write';
 import { localKeyId, localLoanId, pairedReturn } from './offline-conflicts';
 import type { AppState } from './types';
 
@@ -64,17 +64,28 @@ export function mergeReplayQueue(
 
 // A form can be open, or a later edit/return already saved, when the server
 // assigns its ID. Rename references without undoing those newer local changes.
-export function applyReceipt(state: AppState, receipt: OfflineReceipt): AppState {
+export function applyReceipt(
+  state: AppState,
+  receipt: OfflineReceipt,
+  pending: readonly OfflineOperation[] = [],
+): AppState {
   if ('project' in receipt) return state;
   if ('write' in receipt) {
     if (receipt.write.type === 'update') return state;
-    const { event } = receipt.write.result;
+    const { key, event } = receipt.write.result;
     const id = `local-event-${receipt.operation.id}`;
-    return {
+    // The server may acknowledge an earlier return by a different member.
+    // Replace the provisional event and close only the loan on that receipt.
+    const confirmed = applyConfirmedKeyWrite({
       ...state,
-      loans: state.loans.map(loan => loan.returnEventId === id ? { ...loan, returnEventId: event.id } : loan),
-      events: uniqueById(state.events.map(item => item.id === id ? event : item)),
-    };
+      events: state.events.filter(item => item.id !== id),
+    }, receipt.write);
+    // A newer local checkout, edit or deletion wins even if another member
+    // raised the server's cabinet version while this return was in flight.
+    const preserveKey = pending.some(op => op.cabinetId === key.cabinetId &&
+      (op.type === 'delete_cabinet_keys' || op.type === 'delete_cabinet' || ('keyId' in op && op.keyId === key.id))) ||
+      state.loans.some(loan => loan.keyId === key.id && loan.status === 'active' && loan.id !== event.relatedLoanId);
+    return preserveKey ? { ...confirmed, keys: state.keys, slots: state.slots } : confirmed;
   }
   const syncedIds = new Map(state.syncedIds);
   for (const [local, actual] of receiptIds(receipt) ?? []) syncedIds.set(local, actual);
