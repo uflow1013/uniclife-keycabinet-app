@@ -18,15 +18,17 @@ export function KeyFormContainer({ children }: PropsWithChildren) {
   }, [target]);
 
   const keyboardInset = useAnimatedStyle(() => {
-    const current = height.value;
+    // Ignore movement behind the home indicator, including the first
+    // frame when iOS can briefly report a nonzero height before opening.
+    const current = Math.max(0, height.value - bottom);
+    const distance = target.value - bottom;
     // Layout trails the first part of the iOS keyboard animation. Ease the
     // inset forward based on progress so dropped frames cannot reverse it.
-    const remaining = state.value === KeyboardState.OPENING && target.value > 0
-      ? Math.max(0, 1 - current / target.value)
+    const remaining = state.value === KeyboardState.OPENING && distance > 0
+      ? Math.max(0, 1 - current / distance)
       : 0;
-    const lead = current * remaining * remaining;
-    // The outer safe area already covers the home indicator.
-    return { paddingBottom: Math.max(0, current + lead - bottom) };
+    const lead = 0.75 * current * remaining;
+    return { paddingBottom: current + lead };
   });
 
   return (

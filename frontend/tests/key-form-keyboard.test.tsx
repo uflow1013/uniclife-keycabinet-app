@@ -140,6 +140,8 @@ it('moves confirmation with the opening iOS keyboard without overshooting or ret
     await screen.rerender(<CheckOutKeyRoute />);
     return StyleSheet.flatten(screen.getByTestId('key-form').props.style).paddingBottom;
   };
+  expect(await moveTo(28)).toBe(0);
+  expect(await moveTo(0)).toBe(0);
   // A missed frame followed by a smaller step must not move the button down.
   const first = await moveTo(65);
   expect(first).toBeGreaterThan(35);
