@@ -20,7 +20,7 @@ describe('authentication navigation', () => {
 
     expect(rootLayout).toContain("const authenticated = state.sessionStatus === 'authenticated'");
     expect(rootLayout).toContain('<Stack.Protected guard={!authenticated}>');
-    expect(rootLayout).toContain('<Stack.Protected guard={authenticated}>');
+    expect(rootLayout).toContain('<Stack.Protected guard={authenticated} redirectTo="(auth)">');
     expect(rootLayout).toContain('name="(tabs)" options={{ gestureEnabled: false');
   });
 
@@ -29,7 +29,7 @@ describe('authentication navigation', () => {
     const authLayout = source('src/app/(auth)/_layout.tsx');
 
     expect(entry).toContain('<Redirect href="/(auth)/sign-in" />');
-    expect(authLayout).toContain("initialRouteName: 'sign-in'");
+    expect(authLayout).toContain("anchor: 'sign-in'");
     expect(authLayout).not.toContain('name="welcome"');
     expect(existsSync(resolve(__dirname, '../src/app/(auth)/welcome.tsx'))).toBe(false);
   });

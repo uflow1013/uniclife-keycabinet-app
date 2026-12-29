@@ -1,15 +1,15 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, type ViewInstance } from 'react-native';
 
 import type { SpotlightRect } from './components/home-spotlight-guide';
 
 export type SpotlightTarget = {
-  ref: React.RefObject<View | null>;
+  ref: React.RefObject<ViewInstance | null>;
   measure: () => void;
 };
 
 export function useSpotlightTarget(onMeasure?: (rect: SpotlightRect) => void): SpotlightTarget | undefined {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const frame = useRef<number>(undefined);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 

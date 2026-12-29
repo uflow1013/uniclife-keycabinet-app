@@ -37,7 +37,6 @@ export function TabBarPressable({
   children,
   ...rest
 }: BottomTabBarButtonProps & {
-  ref?: Ref<ComponentRef<typeof AnimatedPressable>>;
   pressColor?: ColorValue;
   pressOpacity?: number;
 }) {
@@ -64,7 +63,7 @@ export function TabBarPressable({
         ('shiftKey' in event && event.shiftKey);
       const isLeftClick = 'button' in event ? event.button === 0 : true;
       const isSelfTarget =
-        event.currentTarget && 'target' in event.currentTarget
+        typeof event.currentTarget === 'object' && event.currentTarget !== null && 'target' in event.currentTarget
           ? [undefined, null, '', 'self'].includes(event.currentTarget.target)
           : true;
 
@@ -80,7 +79,7 @@ export function TabBarPressable({
 
   return (
     <AnimatedPressable
-      ref={ref}
+      ref={ref as Ref<ComponentRef<typeof AnimatedPressable>>}
       accessible
       role={Platform.OS === 'web' && rest.href != null ? 'link' : 'button'}
       onPress={disabled ? undefined : handlePress}

@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutChangeEvent, NativeSyntheticEvent, NativeScrollEvent, ScrollView, View } from 'react-native';
+import { LayoutChangeEvent, NativeSyntheticEvent, NativeScrollEvent, ScrollView, type ScrollViewInstance, View } from 'react-native';
 
 export type SwipeSegmentPage<T extends string> = {
   content: ReactNode;
@@ -19,7 +19,7 @@ export function SwipeSegmentPager<T extends string>({
   testID,
   value,
 }: SwipeSegmentPagerProps<T>) {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const programmaticTargetRef = useRef<number | null>(null);
   const [width, setWidth] = useState(0);
   const selectedIndex = useMemo(

@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { PropsWithChildren, ReactNode, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, type ScrollViewInstance, View } from 'react-native';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 
 import { AppIcon, AppIconName } from '@/components/ui/app-icon';
@@ -83,7 +83,7 @@ export function AccountPage({
   title,
   trailing,
 }: AccountPageProps) {
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   const refreshControl = useAppRefreshControl({ onRefresh, refreshing });
 
   return (
