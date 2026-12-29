@@ -50,6 +50,7 @@ export type AppState = {
   offlineMode: boolean;
   offlineSyncStatus: OfflineSyncStatus;
   offlineSnapshotAt: string | null;
+  syncedIds?: ReadonlyMap<string, string>;
   offlinePendingCount: number;
   offlineConflictCount: number;
   offlineRetryPending: boolean;

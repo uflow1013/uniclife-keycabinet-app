@@ -5,8 +5,9 @@ import { ApiError, isApiError, isNetworkApiError } from '@/api/client';
 import type { OfflineOperation } from '@/api/offline-storage';
 
 import {
-  blocksOperation, LOCAL_KEY_PREFIX, LOCAL_LOAN_PREFIX, localKeyId, localLoanId, pairedReturn,
+  blocksOperation, LOCAL_KEY_PREFIX, LOCAL_LOAN_PREFIX, localLoanId, pairedReturn,
 } from './offline-conflicts';
+import { receiptIds, resolveOperationIds, type OfflineReceipt } from './offline-receipt';
 
 type ReplayApi = Pick<typeof backendApi,
   'addKey' | 'updateKey' | 'deleteKey' | 'syncLoan' | 'returnKey' | 'renameCabinet' |
@@ -17,7 +18,7 @@ type ReplayOptions = {
   operations: OfflineOperation[];
   api: ReplayApi;
   token: string;
-  persist: (operations: OfflineOperation[]) => Promise<void>;
+  persist: (operations: OfflineOperation[], receipt?: OfflineReceipt) => Promise<void>;
   legacyReturnLoanIds?: ReadonlyMap<string, string>;
   onlyId?: string;
   shouldContinue?: () => boolean;
@@ -90,8 +91,6 @@ async function resolveTargets(
   return { ...resolved, input: { ...resolved.input, loanId: result.loanId } };
 }
 
-type SyncedIdentity = { keyId?: string; loanId?: string };
-
 // Reapply only fields that this device changed, and only against their original
 // values. A version increase alone says nothing about which field changed.
 async function rebase(operation: OfflineOperation, api: ReplayApi, token: string, version: number) {
@@ -134,11 +133,11 @@ async function submit(
   api: ReplayApi,
   token: string,
   returned?: Extract<OfflineOperation, { type: 'return' }>,
-): Promise<SyncedIdentity> {
+): Promise<OfflineReceipt | undefined> {
   switch (operation.type) {
     case 'add_key': {
       const result = await api.addKey(token, operation.cabinetId, operation.input);
-      return { keyId: result.key.id };
+      return { operation, key: result.key, cabinetVersion: result.cabinetVersion };
     }
     case 'checkout': {
       const result = await api.syncLoan(token, operation.keyId, {
@@ -149,14 +148,15 @@ async function submit(
         },
         correction: operation.correction,
       });
-      return { loanId: result.loanId };
+      return { operation, loanId: result.loanId, returned };
     }
-    case 'return':
-      await api.returnKey(token, operation.keyId, {
+    case 'return': {
+      const result = await api.returnKey(token, operation.keyId, {
         ...operation.input,
         returnedAt: operation.input.returnedAt ?? operation.createdAt,
       });
-      break;
+      return { operation, write: { type: 'return', result } };
+    }
     case 'update_key':
       await api.updateKey(token, operation.keyId, operation.input);
       break;
@@ -173,7 +173,7 @@ async function submit(
       await api.deleteCabinet(token, operation.cabinetId, operation.input);
       break;
   }
-  return {};
+  return undefined;
 }
 
 export async function replayOfflineOperations({
@@ -204,7 +204,7 @@ export async function replayOfflineOperations({
     const returned = pairedReturn(queued, queue.values());
     let operation = queued;
     let targetsResolved = false;
-    let identity: SyncedIdentity = {};
+    let receipt: OfflineReceipt | undefined;
     try {
       operation = await resolveTargets(operation, api, token, shouldContinue);
       if (!shouldContinue()) break;
@@ -217,14 +217,14 @@ export async function replayOfflineOperations({
           ? await rebase(operation, api, token, operation.baseCabinetVersion)
           : operation;
         if (!shouldContinue()) break;
-        if (checked) identity = await submit(checked, api, token, returned);
+        if (checked) receipt = await submit(checked, api, token, returned);
       } catch (error) {
         const version = isApiError(error) && error.code === 'VERSION_CONFLICT' ? error.details?.actualVersion : undefined;
         if (typeof version !== 'number' || !canRebase(operation) || operation.type === 'checkout') throw error;
         if (!shouldContinue()) break;
         const adjusted = await rebase(operation, api, token, version);
         if (!shouldContinue()) break;
-        if (adjusted) identity = await submit(adjusted, api, token);
+        if (adjusted) receipt = await submit(adjusted, api, token);
       }
     } catch (error) {
       if (!shouldContinue()) break;
@@ -257,17 +257,16 @@ export async function replayOfflineOperations({
 
     queue.delete(id);
     if (returned) queue.delete(returned.id);
-    // Store the dependent IDs in the same write that removes their completed operation.
-    for (const [dependentId, dependent] of queue) {
-      if (dependent.cabinetId !== operation.cabinetId || dependent.actorUserId !== operation.actorUserId) continue;
-      if (identity.keyId && 'keyId' in dependent && dependent.keyId === localKeyId(id)) {
-        queue.set(dependentId, { ...dependent, keyId: identity.keyId });
+    if (receipt) {
+      const ids = receiptIds(receipt);
+      for (const [dependentId, dependent] of queue) {
+        if (dependent.cabinetId !== operation.cabinetId || dependent.actorUserId !== operation.actorUserId) continue;
+        queue.set(dependentId, resolveOperationIds(dependent, ids));
       }
-      if (identity.loanId && dependent.type === 'return' && dependent.input.loanId === localLoanId(id)) {
-        queue.set(dependentId, { ...dependent, input: { ...dependent.input, loanId: identity.loanId } });
-      }
+      await persist([...queue.values()], receipt);
+    } else {
+      await persistQueue();
     }
-    await persistQueue();
     hadProgress = true;
   }
 

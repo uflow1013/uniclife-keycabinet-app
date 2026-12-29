@@ -1,0 +1,97 @@
+import type { Key } from '@uniclife/shared';
+
+import type { OfflineOperation } from '@/api/offline-storage';
+
+import { uniqueById } from './collections';
+import type { ConfirmedKeyWrite } from './confirmed-key-write';
+import { localKeyId, localLoanId, pairedReturn } from './offline-conflicts';
+import type { AppState } from './types';
+
+export type OfflineReceipt =
+  | { operation: Extract<OfflineOperation, { type: 'add_key' }>; key: Key; cabinetVersion: number }
+  | { operation: Extract<OfflineOperation, { type: 'return' }>; write: Extract<ConfirmedKeyWrite, { type: 'return' }> }
+  | { operation: Extract<OfflineOperation, { type: 'checkout' }>; loanId: string; returned?: Extract<OfflineOperation, { type: 'return' }> };
+
+export function resolveOperationIds(operation: OfflineOperation, ids?: ReadonlyMap<string, string>): OfflineOperation {
+  if (!ids || !('keyId' in operation)) return operation;
+  const keyId = ids.get(operation.keyId) ?? operation.keyId;
+  if (operation.type === 'return' && operation.input.loanId) {
+    const loanId = ids.get(operation.input.loanId);
+    if (loanId) return { ...operation, keyId, input: { ...operation.input, loanId } };
+  }
+  return keyId === operation.keyId ? operation : { ...operation, keyId };
+}
+
+export function receiptIds(receipt: OfflineReceipt) {
+  if ('write' in receipt) return undefined;
+  return 'key' in receipt
+    ? new Map([[localKeyId(receipt.operation.id), receipt.key.id]])
+    : new Map([[localLoanId(receipt.operation.id), receipt.loanId]]);
+}
+
+// Merge only changes made by this replay. Local resolutions and new writes
+// may have been saved while the server was handling the request.
+export function mergeReplayQueue(
+  latest: OfflineOperation[],
+  previous: ReadonlyMap<string, OfflineOperation>,
+  running: ReadonlyMap<string, OfflineOperation>,
+  receipt?: OfflineReceipt,
+) {
+  const ids = receipt && receiptIds(receipt);
+  return latest.flatMap((pending): OfflineOperation[] => {
+    const replacement = running.get(pending.id);
+    if (!previous.has(pending.id) || previous.get(pending.id) === replacement) {
+      return [receipt && pending.actorUserId === receipt.operation.actorUserId &&
+        pending.cabinetId === receipt.operation.cabinetId ? resolveOperationIds(pending, ids) : pending];
+    }
+    // An open loan can overlap the next loan even when its completed
+    // interval doesn't. Retry once only if the return arrived in flight.
+    if (replacement?.type === 'checkout' && replacement.conflictCode === 'LOAN_TIME_OVERLAP' &&
+      !pairedReturn(replacement, previous.values()) && pairedReturn(replacement, latest)?.status === 'pending') {
+      return [{ ...replacement, status: 'pending', conflictCode: undefined, overlap: undefined }];
+    }
+    return replacement ? [replacement] : [];
+  });
+}
+
+// A form can be open, or a later edit/return already saved, when the server
+// assigns its ID. Rename references without undoing those newer local changes.
+export function applyReceipt(state: AppState, receipt: OfflineReceipt): AppState {
+  if ('write' in receipt) {
+    const { event } = receipt.write.result;
+    const id = `local-event-${receipt.operation.id}`;
+    return {
+      ...state,
+      loans: state.loans.map(loan => loan.returnEventId === id ? { ...loan, returnEventId: event.id } : loan),
+      events: uniqueById(state.events.map(item => item.id === id ? event : item)),
+    };
+  }
+  const syncedIds = new Map(state.syncedIds);
+  for (const [local, actual] of receiptIds(receipt) ?? []) syncedIds.set(local, actual);
+  if ('key' in receipt) {
+    const id = localKeyId(receipt.operation.id);
+    const keyId = receipt.key.id;
+    return {
+      ...state,
+      syncedIds,
+      cabinets: state.cabinets.map(cabinet => cabinet.id === receipt.operation.cabinetId &&
+        cabinet.version < receipt.cabinetVersion ? { ...cabinet, version: receipt.cabinetVersion } : cabinet),
+      keys: uniqueById(state.keys.map(key => key.id !== id ? key : {
+        ...key, id: keyId, createdAt: receipt.key.createdAt,
+        name: key.name === receipt.operation.input.name ? receipt.key.name : key.name,
+        note: key.note === (receipt.operation.input.note ?? '') ? receipt.key.note : key.note,
+        updatedAt: key.updatedAt === key.createdAt ? receipt.key.updatedAt : key.updatedAt,
+      })),
+      slots: state.slots.map(slot => slot.keyId === id ? { ...slot, keyId } : slot),
+      loans: state.loans.map(loan => loan.keyId === id ? { ...loan, keyId } : loan),
+      events: state.events.map(event => event.keyId === id ? { ...event, keyId } : event),
+    };
+  }
+  const id = localLoanId(receipt.operation.id);
+  return {
+    ...state,
+    syncedIds,
+    loans: uniqueById(state.loans.map(loan => loan.id === id ? { ...loan, id: receipt.loanId } : loan)),
+    events: state.events.map(event => event.relatedLoanId === id ? { ...event, relatedLoanId: receipt.loanId } : event),
+  };
+}

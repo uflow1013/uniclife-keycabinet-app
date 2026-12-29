@@ -105,6 +105,7 @@ export type PrototypeSnapshot = {
   isOffline: boolean;
   offlineMode: boolean;
   offlineSyncStatus: 'idle' | 'syncing' | 'success' | 'conflict';
+  syncedIds?: ReadonlyMap<string, string>;
   offlinePendingCount: number;
   offlineConflictCount: number;
   offlineWritableCabinetIds: string[];
