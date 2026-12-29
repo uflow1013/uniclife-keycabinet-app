@@ -11,7 +11,11 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/api/config', () => ({ apiConfig: {} }));
 jest.mock('@/i18n', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@react-native-community/datetimepicker', () => jest.requireActual('react-native').View);
+jest.mock('@react-native-community/datetimepicker', () => {
+  const { View } = jest.requireActual('react-native');
+  return (props: { mode: string }) =>
+    jest.requireActual('react').createElement(View, { testID: `picker-${props.mode}`, ...props });
+});
 jest.mock('heroui-native/dialog', () => {
   const { View, Text } = jest.requireActual('react-native');
   return {
@@ -127,6 +131,7 @@ describe.each(forms)('$submit', ({ Route, name, detail, submit }) => {
 });
 
 it('moves confirmation with the opening iOS keyboard without overshooting or retaining an inset', async () => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
   mockKeyboardState.value = 1;
   const screen = await render(<CheckOutKeyRoute />);
   await act(async () => {
@@ -158,7 +163,10 @@ it('moves confirmation with the opening iOS keyboard without overshooting or ret
   expect(await moveTo(0)).toBe(0);
 });
 
-it.each(['loan.checkedOutAt', 'loan.expectedReturnAt'])('dismisses the keyboard when opening %s', async (label) => {
+const dateFields = ['loan.checkedOutAt', 'loan.expectedReturnAt'];
+
+it.each(dateFields)('dismisses the keyboard when opening %s on iOS', async (label) => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
   const dismiss = jest.spyOn(Keyboard, 'dismiss');
   const screen = await render(<CheckOutKeyRoute />);
   await fireEvent.changeText(screen.getByLabelText('loan.borrowerName'), 'Borrower');
@@ -168,6 +176,38 @@ it.each(['loan.checkedOutAt', 'loan.expectedReturnAt'])('dismisses the keyboard 
   await fireEvent.press(screen.getByText('common.cancel'));
   expect(screen.queryByTestId('date-time-picker-modal')).toBeNull();
   expect(screen.getByDisplayValue('Borrower')).toBeTruthy();
+});
+
+it.each(dateFields)('dismisses the keyboard and commits %s only after both Android picker stages', async (label) => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const dismiss = jest.spyOn(Keyboard, 'dismiss');
+  const screen = await render(<CheckOutKeyRoute />);
+  await fireEvent.changeText(screen.getByLabelText('loan.borrowerName'), 'Borrower');
+  const field = () => screen.getByRole('button', { name: label });
+  await fireEvent.press(field());
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  const selected = new Date(screen.getByTestId('picker-date').props.value);
+  selected.setDate(selected.getDate() + 2);
+  await fireEvent(screen.getByTestId('picker-date'), 'change', { type: 'set' }, selected);
+  selected.setHours(14, 25);
+  await fireEvent(screen.getByTestId('picker-time'), 'change', { type: 'set' }, selected);
+  expect(screen.queryByTestId('picker-time')).toBeNull();
+  const formatted = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(selected);
+  expect(within(field()).getByText(formatted)).toBeTruthy();
+
+  for (const stage of ['date', 'time']) {
+    await fireEvent.press(field());
+    if (stage === 'time') {
+      const changed = new Date(selected);
+      changed.setDate(changed.getDate() + 1);
+      await fireEvent(screen.getByTestId('picker-date'), 'change', { type: 'set' }, changed);
+    }
+    await fireEvent(screen.getByTestId(`picker-${stage}`), 'change', { type: 'dismissed' });
+    expect(screen.queryByTestId('picker-date')).toBeNull();
+    expect(screen.queryByTestId('picker-time')).toBeNull();
+    expect(within(field()).getByText(formatted)).toBeTruthy();
+    expect(screen.getByDisplayValue('Borrower')).toBeTruthy();
+  }
 });
 
 it('dismisses the keyboard for quick return choices without opening a picker', async () => {

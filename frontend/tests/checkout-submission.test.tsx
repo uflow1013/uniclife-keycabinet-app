@@ -66,7 +66,8 @@ describe('checkout submission', () => {
     let complete!: () => void;
     mockApp.checkoutKey.mockReturnValueOnce(new Promise<void>((resolve) => { complete = resolve; }));
     const screen = await submitCheckout();
-    await fireEvent.press(screen.getByRole('button', { name: 'loan.checkOutTitle' }));
+    expect(screen.getByText('loan.checkOutTitle')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'auth.common.back' }));
     expect(router.back).toHaveBeenCalledTimes(1);
     await screen.unmount();
 

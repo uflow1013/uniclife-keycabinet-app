@@ -17,6 +17,8 @@ export function AppIcon({ color, name, size = 24, tone = 'content' }: AppIconPro
 
   return (
     <SymbolView
+      accessible={false}
+      accessibilityElementsHidden
       name={symbolNames[name]}
       resizeMode="scaleAspectFit"
       style={{ height: size, width: size }}
