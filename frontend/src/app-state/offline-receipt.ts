@@ -7,10 +7,18 @@ import type { ConfirmedKeyWrite } from './confirmed-key-write';
 import { localKeyId, localLoanId, pairedReturn } from './offline-conflicts';
 import type { AppState } from './types';
 
+type Operation<T extends OfflineOperation['type']> = Extract<OfflineOperation, { type: T }>;
+
 export type OfflineReceipt =
-  | { operation: Extract<OfflineOperation, { type: 'add_key' }>; key: Key; cabinetVersion: number }
-  | { operation: Extract<OfflineOperation, { type: 'return' }>; write: Extract<ConfirmedKeyWrite, { type: 'return' }> }
-  | { operation: Extract<OfflineOperation, { type: 'checkout' }>; loanId: string; returned?: Extract<OfflineOperation, { type: 'return' }> };
+  | { operation: Operation<'add_key'>; key: Key; cabinetVersion: number }
+  | { operation: Operation<'update_key'>; write: Extract<ConfirmedKeyWrite, { type: 'update' }> }
+  | { operation: Operation<'return'>; write: Extract<ConfirmedKeyWrite, { type: 'return' }> }
+  | { operation: Operation<'checkout'>; loanId: string; returned?: Operation<'return'> }
+  | {
+      operation: Operation<'delete_key' | 'rename_cabinet' | 'delete_cabinet_keys' | 'delete_cabinet'>;
+      project: true;
+      cabinetVersion?: number;
+    };
 
 export function resolveOperationIds(operation: OfflineOperation, ids?: ReadonlyMap<string, string>): OfflineOperation {
   if (!ids || !('keyId' in operation)) return operation;
@@ -23,7 +31,7 @@ export function resolveOperationIds(operation: OfflineOperation, ids?: ReadonlyM
 }
 
 export function receiptIds(receipt: OfflineReceipt) {
-  if ('write' in receipt) return undefined;
+  if ('write' in receipt || 'project' in receipt) return undefined;
   return 'key' in receipt
     ? new Map([[localKeyId(receipt.operation.id), receipt.key.id]])
     : new Map([[localLoanId(receipt.operation.id), receipt.loanId]]);
@@ -57,7 +65,9 @@ export function mergeReplayQueue(
 // A form can be open, or a later edit/return already saved, when the server
 // assigns its ID. Rename references without undoing those newer local changes.
 export function applyReceipt(state: AppState, receipt: OfflineReceipt): AppState {
+  if ('project' in receipt) return state;
   if ('write' in receipt) {
+    if (receipt.write.type === 'update') return state;
     const { event } = receipt.write.result;
     const id = `local-event-${receipt.operation.id}`;
     return {

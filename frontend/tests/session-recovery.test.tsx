@@ -58,6 +58,8 @@ const mockListEvents = jest.fn();
 const mockListFeedbackHistory = jest.fn();
 const mockRenameCabinet = jest.fn();
 const mockAddKey = jest.fn();
+const mockUpdateKey = jest.fn();
+const mockDeleteKey = jest.fn();
 const mockCheckoutKey = jest.fn();
 const mockSyncLoan = jest.fn();
 const mockReturnKey = jest.fn();
@@ -81,6 +83,8 @@ jest.mock('@/api/session-user-storage', () => ({
 jest.mock('@/api/backend', () => ({
   backendApi: {
     addKey: (...args: unknown[]) => mockAddKey(...args),
+    updateKey: (...args: unknown[]) => mockUpdateKey(...args),
+    deleteKey: (...args: unknown[]) => mockDeleteKey(...args),
     checkoutKey: (...args: unknown[]) => mockCheckoutKey(...args),
     syncLoan: (...args: unknown[]) => mockSyncLoan(...args),
     getCabinet: (...args: unknown[]) => mockGetCabinet(...args),
@@ -1085,6 +1089,40 @@ describe('persisted session recovery', () => {
       keys: expect.arrayContaining([syncedKey]),
     });
     await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
+  it.each(['update', 'delete'])('keeps a confirmed key %s when another add conflicts and refresh fails', async (change) => {
+    const { cabinetId, availableKey, borrowedKey, emptySlot, detail } = mockSharedCabinet();
+    mockGetCabinet.mockResolvedValue({ ...detail, members: detail.members.slice(0, 1) });
+    const { result } = await renderSession();
+    const key = { ...availableKey, name: 'Renamed', updatedAt: '2026-12-15T07:40:00.000Z' };
+    const cabinetVersion = detail.cabinet.version + 1;
+    const update = change === 'update';
+    if (update) mockUpdateKey.mockResolvedValueOnce({ key, cabinetVersion });
+    else mockDeleteKey.mockResolvedValueOnce({ deleted: true, cabinetVersion });
+    mockAddKey.mockRejectedValueOnce(new ApiError(409, 'SLOT_OCCUPIED', 'Already occupied'));
+    mockListCabinets.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Workspace read failed'));
+
+    await act(async () => {
+      const { actions } = result.current;
+      await actions.setOnline({ online: false });
+      if (update) await actions.updateKey({ keyId: key.id, name: key.name, requestId: 'confirmed-update' });
+      else await actions.deleteKey({ keyId: key.id, requestId: 'confirmed-delete' });
+      await actions.addKey({ cabinetId, slotId: emptySlot.id, name: 'Rejected', requestId: 'rejected-add' });
+      await actions.setOnline({ online: true });
+    });
+
+    expect(update ? mockUpdateKey : mockDeleteKey).toHaveBeenCalledTimes(1);
+    await expect(loadOfflineOutbox(user.id)).resolves.toMatchObject([
+      { id: 'rejected-add', status: 'conflict', conflictCode: 'SLOT_OCCUPIED' },
+    ]);
+    const confirmed = {
+      cabinets: [{ id: cabinetId, version: cabinetVersion }],
+      keys: update ? [key, borrowedKey] : [borrowedKey],
+      slots: detail.slots.map(slot => !update && slot.id === key.slotId ? { ...slot, keyId: null } : slot),
+    };
+    await expect(loadOfflineServerWorkspaceSnapshot(user.id)).resolves.toMatchObject(confirmed);
+    expect(result.current.state).toMatchObject({ ...confirmed, online: false, offlineConflictCount: 1 });
   });
 
   it('reapplies independent queued work on the confirmed cabinet baseline', async () => {

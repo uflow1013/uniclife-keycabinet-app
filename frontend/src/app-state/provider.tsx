@@ -52,7 +52,7 @@ import {
   blocksOperation, conflictRoots, describeConflicts, LOCAL_KEY_PREFIX, LOCAL_LOAN_PREFIX,
   localKeyId, localLoanId, pairedReturn, resolveConflict,
 } from './offline-conflicts';
-import { applyReceipt, mergeReplayQueue, resolveOperationIds } from './offline-receipt';
+import { applyReceipt, mergeReplayQueue, resolveOperationIds, type OfflineReceipt } from './offline-receipt';
 import { replayOfflineOperations, shouldReplay } from './offline-replay';
 import { AppSelectors, createAppSelectors } from './selectors';
 import type {
@@ -379,6 +379,26 @@ function projectPendingChanges(state: AppState, outbox: OfflineOperation[]): App
     }
   }
   return projected;
+}
+
+// Advance the server snapshot after each successful write. A later conflict
+// must never undo earlier accepted edits when the follow-up read fails.
+function confirmReplay(base: AppState, receipt: OfflineReceipt): AppState {
+  if ('write' in receipt) return applyConfirmedKeyWrite(base, receipt.write);
+  if ('key' in receipt) return applyConfirmedKeyWrite(base, { type: 'add', result: receipt });
+  const operation = { ...receipt.operation, status: 'pending' as const };
+  if ('loanId' in receipt) {
+    return applyReceipt(projectPendingChanges(base, receipt.returned ? [operation, receipt.returned] : [operation]), receipt);
+  }
+  const projected = projectPendingChanges(base, [operation]);
+  const version = receipt.cabinetVersion;
+  if (version === undefined) return projected;
+  const previousVersion = base.cabinets.find(cabinet => cabinet.id === operation.cabinetId)?.version ?? 0;
+  return {
+    ...projected,
+    cabinets: projected.cabinets.map(cabinet => cabinet.id === operation.cabinetId
+      ? { ...cabinet, version: Math.max(previousVersion, version) } : cabinet),
+  };
 }
 
 export function AppProvider({ children }: PropsWithChildren) {
@@ -845,16 +865,11 @@ export function AppProvider({ children }: PropsWithChildren) {
             return;
           }
           const visible = applyReceipt(current, receipt);
-          updateState(() => visible);
-          await persistOfflineSnapshot(visible, userId);
-          if (!base) return;
-          const confirmed = 'write' in receipt
-            ? applyConfirmedKeyWrite(base, receipt.write)
-            : 'key' in receipt
-              ? applyConfirmedKeyWrite(base, { type: 'add', result: receipt })
-              : applyReceipt(projectPendingChanges(base, receipt.returned
-                ? [receipt.operation, receipt.returned] : [receipt.operation]), receipt);
-          await persistRemoteSnapshot(confirmed, userId);
+          if (visible !== current) {
+            updateState(() => visible);
+            await persistOfflineSnapshot(visible, userId);
+          }
+          if (base) await persistRemoteSnapshot(confirmReplay(base, receipt), userId);
         }),
       });
       await withOfflineStorage(async () => {
