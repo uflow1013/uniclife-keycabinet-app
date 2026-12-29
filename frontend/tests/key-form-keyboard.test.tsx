@@ -27,7 +27,9 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
-  useAnimatedKeyboard: () => ({ height: mockKeyboardHeight }),
+  KeyboardState: { OPENING: 1 },
+  useAnimatedKeyboard: () => ({ height: mockKeyboardHeight, state: mockKeyboardState }),
+  useSharedValue: (value: number) => jest.requireActual('react').useRef({ value }).current,
   useAnimatedStyle: (getStyle: () => object) => getStyle(),
 }));
 // Jest resolves .ios.tsx once, even when a test changes Platform.OS.
@@ -55,12 +57,14 @@ const mockApp = {
   offlineKeyWorkCabinetIds: [],
 };
 const mockKeyboardHeight = { value: 0 };
+const mockKeyboardState = { value: 2 };
 const originalOS = Platform.OS;
 
 afterEach(() => {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
   mockApp.isOffline = false;
   mockKeyboardHeight.value = 0;
+  mockKeyboardState.value = 2;
   jest.restoreAllMocks();
 });
 
@@ -120,6 +124,36 @@ describe.each(forms)('$submit', ({ Route, name, detail, submit }) => {
     expect(actions.getByText('common.offlineSharedReadOnly')).toBeTruthy();
     expect(actions.getByRole('button')).toBeDisabled();
   });
+});
+
+it('moves confirmation with the opening iOS keyboard without overshooting or retaining an inset', async () => {
+  mockKeyboardState.value = 1;
+  const screen = await render(<CheckOutKeyRoute />);
+  await act(async () => {
+    DeviceEventEmitter.emit('keyboardWillShow', {
+      duration: 250,
+      endCoordinates: { screenX: 0, screenY: 520, width: 390, height: 330 },
+    });
+  });
+  const moveTo = async (height: number) => {
+    mockKeyboardHeight.value = height;
+    await screen.rerender(<CheckOutKeyRoute />);
+    return StyleSheet.flatten(screen.getByTestId('key-form').props.style).paddingBottom;
+  };
+  // A missed frame followed by a smaller step must not move the button down.
+  const first = await moveTo(65);
+  expect(first).toBeGreaterThan(35);
+  const afterJump = await moveTo(138);
+  expect(afterJump).toBeGreaterThan(first);
+  expect(await moveTo(170)).toBeGreaterThan(afterJump);
+  const nearEnd = await moveTo(310);
+  expect(nearEnd).toBeGreaterThanOrEqual(280);
+  expect(nearEnd).toBeLessThanOrEqual(300);
+  mockKeyboardState.value = 2;
+  expect(await moveTo(330)).toBe(300);
+  mockKeyboardState.value = 3;
+  expect(await moveTo(90)).toBe(60);
+  expect(await moveTo(0)).toBe(0);
 });
 
 it.each(['loan.checkedOutAt', 'loan.expectedReturnAt'])('dismisses the keyboard when opening %s', async (label) => {

@@ -1,7 +1,7 @@
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Dialog } from 'heroui-native/dialog';
 import { useState } from 'react';
-import { Keyboard, Platform, Pressable, View } from 'react-native';
+import { Keyboard, Platform, Pressable, ScrollView, View } from 'react-native';
 
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText } from '@/components/ui/app-text';
@@ -111,47 +111,49 @@ export function DateTimeField({
         }}>
         <Dialog.Portal unstable_accessibilityContainerViewIsModal>
           <Dialog.Overlay />
-          <Dialog.Content className="max-h-[90%] w-full max-w-[430px] gap-3" isSwipeable={false} testID="date-time-picker-modal">
+          <Dialog.Content className="max-h-[90vh] w-full max-w-[430px] gap-3" isSwipeable={false} testID="date-time-picker-modal">
             <Dialog.Title>{label}</Dialog.Title>
-            <View className="gap-1">
-              <AppText variant="caption" tone="muted">{t('common.date')}</AppText>
-              <DateTimePicker
-                display="spinner"
-                locale={locale}
-                maximumDate={pickerMaximumDate}
-                minimumDate={pickerMinimumDate}
-                mode="date"
-                onChange={(event, selected) => {
-                  if (event.type === 'dismissed' || !selected) return;
-                  const nextIso = mergeDeviceDateTimePickerPart(draft.toISOString(), selected.toISOString(), 'date');
-                  if (!nextIso) return;
-                  const next = new Date(nextIso);
-                  if (datePartIsInRange(next, pickerMinimumDate, pickerMaximumDate)) setDraft(next);
-                }}
-                style={{ alignSelf: 'center', height: 170, width: '100%' }}
-                testID="date-time-picker-date"
-                themeVariant={mode}
-                value={draft}
-              />
-            </View>
-            <View className="gap-1">
-              <AppText variant="caption" tone="muted">{t('common.time')}</AppText>
-              <DateTimePicker
-                display="spinner"
-                locale={locale}
-                minuteInterval={1}
-                mode="time"
-                onChange={(event, selected) => {
-                  if (event.type === 'dismissed' || !selected) return;
-                  const nextIso = mergeDeviceDateTimePickerPart(draft.toISOString(), selected.toISOString(), 'time');
-                  if (nextIso) setDraft(new Date(nextIso));
-                }}
-                style={{ alignSelf: 'center', height: 130, width: '100%' }}
-                testID="date-time-picker-time"
-                themeVariant={mode}
-                value={draft}
-              />
-            </View>
+            <ScrollView className="shrink grow-0" contentContainerClassName="gap-3" bounces={false}>
+              <View className="gap-1">
+                <AppText variant="caption" tone="muted">{t('common.date')}</AppText>
+                <DateTimePicker
+                  display="spinner"
+                  locale={locale}
+                  maximumDate={pickerMaximumDate}
+                  minimumDate={pickerMinimumDate}
+                  mode="date"
+                  onChange={(event, selected) => {
+                    if (event.type === 'dismissed' || !selected) return;
+                    const nextIso = mergeDeviceDateTimePickerPart(draft.toISOString(), selected.toISOString(), 'date');
+                    if (!nextIso) return;
+                    const next = new Date(nextIso);
+                    if (datePartIsInRange(next, pickerMinimumDate, pickerMaximumDate)) setDraft(next);
+                  }}
+                  style={{ alignSelf: 'center', height: 170, width: '100%' }}
+                  testID="date-time-picker-date"
+                  themeVariant={mode}
+                  value={draft}
+                />
+              </View>
+              <View className="gap-1">
+                <AppText variant="caption" tone="muted">{t('common.time')}</AppText>
+                <DateTimePicker
+                  display="spinner"
+                  locale={locale}
+                  minuteInterval={1}
+                  mode="time"
+                  onChange={(event, selected) => {
+                    if (event.type === 'dismissed' || !selected) return;
+                    const nextIso = mergeDeviceDateTimePickerPart(draft.toISOString(), selected.toISOString(), 'time');
+                    if (nextIso) setDraft(new Date(nextIso));
+                  }}
+                  style={{ alignSelf: 'center', height: 130, width: '100%' }}
+                  testID="date-time-picker-time"
+                  themeVariant={mode}
+                  value={draft}
+                />
+              </View>
+            </ScrollView>
             <View className="flex-row gap-3">
               <Pressable
                 accessibilityRole="button"
