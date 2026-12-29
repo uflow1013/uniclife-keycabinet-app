@@ -1,6 +1,6 @@
 # CI/CD 与 Review 流程
 
-GitHub `ytwl1013/uniclife-keycabinet-app` 是权威主仓库，负责日常开发、Pull Request、CI 和生产发布。自建 GitLab 仓库只作为备份与历史流程保留，不再作为日常合并入口。
+GitHub `uflow1013/uniclife-keycabinet-app` 是权威主仓库，负责日常开发、Pull Request、CI 和生产发布。自建 GitLab 仓库只作为备份与历史流程保留，不再作为日常合并入口。
 
 ## 分支职责
 
@@ -8,7 +8,7 @@ GitHub `ytwl1013/uniclife-keycabinet-app` 是权威主仓库，负责日常开�
 - `dev`：日常集成分支，仅接受功能分支或 `ltdev` 的 GitHub Pull Request。
 - `feat/*`、`fix/*`、`ltdev`：实现分支，可以直接推送到 GitHub，但必须通过 Pull Request 才能进入 `dev`。
 
-`dev` 和 `main` 都禁止直接推送。紧急修复从 `main` 创建 `fix/*`，通过 Pull Request 合入 `main` 后，还必须再通过 Pull Request 同步回 `dev`。
+仓库约定禁止直接推送 `dev` 和 `main`。紧急修复也通过 PR 先合入 `dev`，再从 `dev` 向 `main` 发起发布 PR。GitHub 只对 `main` 强制执行下列分支规则，`dev` 仍按团队流程执行。合并发布 PR 前需核对来源为本仓库的 `dev`，当前 CI 没有校验来源分支。
 
 ## GitHub Actions
 
@@ -23,12 +23,21 @@ GitHub `ytwl1013/uniclife-keycabinet-app` 是权威主仓库，负责日常开�
 - 使用仓库声明的 pnpm 版本和 Node.js 24 安装锁定依赖。
 - 运行 `pnpm check`，覆盖 lint、TypeScript 类型检查和测试。
 
-在 GitHub 的 Branch protection 或 Ruleset 中为 `dev`、`main` 配置：
+## GitHub 保护规则
 
-- Require a pull request before merging。
-- Require status checks to pass，选择 `CI / check`。
-- Require branches to be up to date before merging。
-- 禁止绕过规则直接推送；如仓库协作人数允许，至少要求 1 次审核。
+[Protect main](https://github.com/uflow1013/uniclife-keycabinet-app/rules/30687401) 只匹配 `refs/heads/main`。规则已启用，绕过名单为空。
+
+- 必须通过 PR 合并，禁止强推和删除。必需批准人数为 0，不要求额外审批，也不会自动合并。
+- 必需检查为 GitHub Actions 提供的 `check`（PR 中显示为 `CI / check`）。合并前来源分支必须包含最新的 `main` 提交。
+- 如果发布 PR 提示 `dev` 落后，从最新 `dev` 创建同步分支，合入最新 `main` 后向 `dev` 提 PR。选择 **Create a merge commit** 保留提交历史，等待发布 PR 重新检查。即使文件内容相同，也要核对提交历史。
+
+[Protect release tags](https://github.com/uflow1013/uniclife-keycabinet-app/rules/30687404) 匹配 `android-v*` 和 `ios-v*`，包括带构建号的 iOS 标签。允许创建，禁止更新、强推和删除，绕过名单为空。`v*-rc.*` 测试标签未纳入。规则仅保护标签指向的提交，Release 说明和 APK 附件仍可由有权限的发布流程更新。
+
+## Codex 自动代码审查
+
+[本仓库的 Codex 设置](https://chatgpt.com/settings/code-review/repositories/github-1354546870)已开启自动审查，范围为「所有 PR」，触发时机为「打开 PR 时」。此设置覆盖个人偏好，包含向 `dev` 提交的开发 PR 和向 `main` 提交的发布 PR。
+
+后续推送不会逐次触发审查。需要复查时，在 GitHub PR 下评论 `@codex review`。合并前检查最新提交和审查意见。自动审查不会代替 GitHub 的 Approve 或自动合并，`main` 仍要求 `CI / check` 通过。
 
 ## Android Release 与 EAS Update
 
@@ -100,7 +109,7 @@ Webhook Secret 和 GitLab Bot Token 只保存在 Bot 运行环境中，不进入
 
 ## 运维检查
 
-- GitHub 默认分支为 `main`，`dev` 和 `main` 的 Ruleset 已启用。
+- GitHub 默认分支为 `main`。在 [Rulesets](https://github.com/uflow1013/uniclife-keycabinet-app/settings/rules) 确认 `Protect main` 与 `Protect release tags` 均为 Active，且没有匹配 `dev`。
 - GitHub Pull Request 能看到并通过 `CI / check`。
 - Render 连接 GitHub `main`，Auto-Deploy 为 **After CI Checks Pass**。
 - Render 的 `DATABASE_URL` 使用现有数据库的 Internal Database URL，且未写入仓库。

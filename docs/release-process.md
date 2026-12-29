@@ -62,9 +62,9 @@
 
 5. 在 GitHub 创建 PR：`feat/xxx → dev`。看 **Actions / Checks** 里 `CI / check` 变绿后合并。CI 红了先本地复现再修，不要绕过。
 
-6. 需要上线时，创建第二个 PR：`dev → main`，CI 通过后合并。**合并到 `main` 是后端的生产发布动作，也是移动端发布的前置条件。**
+6. 需要上线时，创建第二个 PR：`dev → main`。若提示分支落后，先按[保护规则](ci-cd-review-bot.md#github-保护规则)同步提交历史。确认审查结果和 `CI / check` 通过后合并。**合并到 `main` 是后端的生产发布动作，也是移动端发布的前置条件。**
 
-7. 紧急修复：从 `main` 拉 `fix/*`，PR 合入 `main`，然后必须再通过 PR 把它同步回 `dev`，避免两个分支分叉。
+7. 紧急修复也按 `fix/* → dev → main` 的 PR 流程发布，发布前核对 `dev` 的全部待发布改动。
 
 8. 可选的 GitLab 备份：
 
@@ -166,12 +166,7 @@ pnpm dlx eas-cli@latest update --channel production --message "更新说明" --e
 
 - keystore 由 EAS 保存，**千万不要丢失或重新生成**，否则老用户无法覆盖安装。
 - 工作流失败时，可以在 **Actions → Android release → Run workflow** 输入已有标签重新运行，同名标签会覆盖 APK。
-- 打错标签需要删除时：
-
-  ```bash
-  git push origin :refs/tags/android-v1.1.0
-  git tag -d android-v1.1.0
-  ```
+- 推送前核对版本和提交。`android-v*`、`ios-v*` 标签推送后受保护，无法移动或删除。如果正式标签指向了错误提交，停止分发该版本，按 PR 流程修正并使用未占用的新版本号发布。只有标签指向正确且构建失败时，才重试同一标签。
 
 ### C. App 内 APK 更新提示
 
