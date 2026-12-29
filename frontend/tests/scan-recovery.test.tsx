@@ -116,6 +116,7 @@ afterEach(() => {
 });
 
 it('uses the native system scanner first when it is available on iOS', async () => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
   mockModernScannerAvailable = true;
   jest.useFakeTimers();
   const screen = await render(<ScanFlow mode="initialize" />);
@@ -133,6 +134,16 @@ it('uses the native system scanner first when it is available on iOS', async () 
   });
   expect(mockDismissScanner).toHaveBeenCalled();
   expect(mockResolve).toHaveBeenCalledWith({ code: mockCode });
+});
+
+it('uses the embedded Android camera even when the system scanner is available', async () => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  mockModernScannerAvailable = true;
+  const screen = await render(<ScanFlow mode="initialize" />);
+  expect(mockLaunchScanner).not.toHaveBeenCalled();
+  await scan(screen);
+  expect(mockResolve).toHaveBeenCalledWith({ code: mockCode });
+  expect(screen.getByRole('button', { name: 'cabinetScan.initializeAction' })).toBeEnabled();
 });
 
 it('stops waiting and offers recovery when the embedded camera never becomes ready', async () => {

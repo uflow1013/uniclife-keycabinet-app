@@ -70,6 +70,7 @@ export function ActionButton({ label, icon, onPress, tone = 'brand', disabled = 
 
   return (
     <Pressable
+      accessibilityLabel={label}
       accessibilityRole="button"
       className={`${compact ? 'min-h-11 px-3' : 'min-h-[50px] px-4'} flex-row items-center justify-center gap-2 rounded-control border ${buttonClass} ${disabled ? 'opacity-40' : 'active:opacity-75'} ${className}`}
       disabled={disabled}

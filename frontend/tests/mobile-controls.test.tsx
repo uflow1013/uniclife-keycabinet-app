@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fireEvent, render } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
+import { MaterialAppIcon } from '../src/components/ui/app-icon.material';
 import { bottomTabIconTestIds, BottomTabIcon } from '../src/components/ui/bottom-tab-icon';
 import {
   ChoiceChip,
@@ -47,6 +48,20 @@ describe('mobile selection and confirmations', () => {
     fireEvent.press(getByRole('button', { name: 'Clear keys' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('keeps decorative font glyphs out of the accessibility tree', async () => {
+    const { getByText, queryByText } = await render(<MaterialAppIcon name="arrowForward" />);
+    const glyph = /[\uE000-\uF8FF]/;
+    expect(getByText(glyph, { includeHiddenElements: true })).toBeTruthy();
+    expect(queryByText(glyph)).toBeNull();
+  });
+
+  it('preserves the settings detail and selection when reading the row', async () => {
+    const { getByRole } = await render(
+      <SettingsAction detail="Deutsch" icon="settings" label="Language" onPress={jest.fn()} selected />,
+    );
+    expect(getByRole('button', { name: 'Language Deutsch', selected: true })).toBeEnabled();
   });
 
   it('makes the complete account settings row pressable', async () => {

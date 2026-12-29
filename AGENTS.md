@@ -118,6 +118,9 @@ backend/tests/                后端单测、集成测试和契约测试
 
 - 每次发布测试版或正式版前，必须先判断能否通过 EAS Update 热更新（OTA）。能满足发布目标时，优先热更新，不要先升级版本号或启动打包。
 - 对照目标安装包核查原生兼容性、平台、更新通道和 `runtimeVersion`，确认更新只覆盖预期用户。当前采用 `appVersion` 策略，热更新时保持 `expo.version` 与目标安装包一致。
+- 热更新默认同时覆盖 iOS 和 Android。分别核对 TestFlight 或 App Store 安装包与 GitHub Release 实际提供的 APK，不能仅凭仓库版本号或内部测试包判断兼容性。
+- 发布前在 `frontend/` 分别运行 `pnpm exec jest --preset=jest-expo/ios --runInBand --no-watchman` 和 `pnpm exec jest --preset=jest-expo/android --runInBand --no-watchman`，并在两端模拟器或真机上验证本次改动的关键流程。两端测试和生产环境导出均通过后，从同一份已通过检查的 `main` 提交一次性推送双端更新（`--platform all`）。
+- 发布后分别按两端安装包的通道和运行时请求更新，确认都能获取本次更新。若某端版本不兼容、验证失败或未收到更新，说明原因并处理，不能静默跳过该端或将单端发布视为双端完成。用户明确指定只发布一端时按指定范围执行。
 - 仅修改页面、业务逻辑、文案或静态资源时，通常可热更新。若需要变更原生模块、系统权限、原生 SDK 或安装包版本号，先说明原因再重新打包。
 - 确需 iOS 原生打包时，按 Apple 和 Expo 官方文档核对 Xcode、iOS SDK 和 Expo SDK 的最新稳定版。使用相互兼容且符合 Apple 提交要求的最新稳定版，核实 EAS 构建镜像和实际产物中的版本。
 - 升级原生依赖后使用新的应用版本隔离旧包的热更新，完成兼容性测试并核对新包已内置此前发布的功能。新包发布后继续优先使用 OTA，无需为每次热更新升级工具链。
