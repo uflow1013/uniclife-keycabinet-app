@@ -11,6 +11,9 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/api/config', () => ({ apiConfig: {} }));
 jest.mock('@/i18n', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/features/cabinet-prototype/components/key-form-container', () => ({
+  KeyFormContainer: jest.requireActual('react-native').View,
+}));
 jest.mock('@/components/ui/date-time-field', () => ({ DateTimeField: () => null }));
 jest.mock('@/features/cabinet-prototype/components/event-list', () => ({ PrototypeEventList: () => null }));
 jest.mock('@/features/cabinet-prototype/use-prototype-app', () => ({

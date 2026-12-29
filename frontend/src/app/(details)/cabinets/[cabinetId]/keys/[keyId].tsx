@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
+import { isApiError } from '@/api/client';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 
 import { AppText } from '@/components/ui/app-text';
@@ -96,10 +97,12 @@ export default function KeyDetailRoute() {
         confirmLabel: t(trKey('loan.done')),
       });
       router.back();
-    } catch {
+    } catch (error) {
       await confirmation.present({
         title: t(trKey('loan.actionFailedTitle')),
-        description: t(trKey('loan.actionFailedDescription')),
+        description: isApiError(error) && error.code === 'LOAN_TIME_INVALID'
+          ? t('conflicts.invalid')
+          : t(trKey('loan.actionFailedDescription')),
         confirmLabel: t(trKey('loan.done')),
         tone: 'danger',
       });

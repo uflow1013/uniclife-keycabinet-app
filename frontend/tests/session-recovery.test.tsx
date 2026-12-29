@@ -1201,6 +1201,133 @@ describe('persisted session recovery', () => {
     ]);
   });
 
+  it('saves an online return before its response and preserves the next checkout when it arrives', async () => {
+    const { cabinetId, borrowedKey, borrowedLoan, detail } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const returnedAt = '2026-12-15T07:40:00.000Z';
+    const input = { keyId: borrowedKey.id, loanId: borrowedLoan.id, returnedAt, requestId: 'instant-return' };
+    const key: Key = { ...borrowedKey, status: 'available', updatedAt: returnedAt };
+    const event: CabinetEvent = {
+      id: 'receipt-return', type: 'return', cabinetId, keyId: key.id, relatedLoanId: borrowedLoan.id,
+      actorId: user.id, occurredAt: returnedAt, reversible: false, summaryData: {},
+    };
+    const returning = deferred<{ key: Key; event: CabinetEvent; cabinetVersion: number }>();
+    const borrowing = deferred<{ loanId: string }>();
+    mockReturnKey.mockReturnValueOnce(returning.promise);
+    mockSyncLoan.mockReturnValueOnce(borrowing.promise);
+    mockListCabinets.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Workspace read failed'));
+    await act(async () => {
+      const actions = result.current.actions;
+      await expect(actions.returnKey(input)).resolves.toMatchObject({
+        key, event: { relatedLoanId: borrowedLoan.id, occurredAt: returnedAt },
+      });
+      await expect(actions.returnKey({ ...input, requestId: 'second-return' }))
+        .rejects.toMatchObject({ code: 'NO_ACTIVE_LOAN' });
+    });
+    expect(result.current.state).toMatchObject({ online: true, offlinePendingCount: 1 });
+    await expect(loadOfflineWorkspaceSnapshot(user.id)).resolves.toMatchObject({
+      keys: expect.arrayContaining([key]), loans: [{ id: borrowedLoan.id, status: 'returned', returnedAt }],
+    });
+    await expect(loadOfflineOutbox(user.id)).resolves.toMatchObject([
+      { type: 'return', status: 'pending', keyId: key.id, input: { loanId: borrowedLoan.id, returnedAt } },
+    ]);
+    expect(mockReturnKey).toHaveBeenCalledWith(expect.any(String), key.id, expect.objectContaining({
+      requestId: input.requestId, loanId: borrowedLoan.id, returnedAt,
+    }));
+    await act(async () => {
+      await result.current.actions.checkOutKey({
+        keyId: key.id, borrowerName: 'Next borrower', checkedOutAt: '2026-12-15T07:41:00.000Z', requestId: 'after-return',
+      });
+    });
+    expect(mockSyncLoan).not.toHaveBeenCalled();
+    await act(async () => { returning.resolve({ key, event, cabinetVersion: detail.cabinet.version + 4 }); });
+    await waitFor(() => expect(mockSyncLoan).toHaveBeenCalledTimes(1));
+    expect(result.current.state.keys).toContainEqual(expect.objectContaining({ id: key.id, status: 'borrowed' }));
+    expect(result.current.state.loans).toContainEqual(expect.objectContaining({
+      id: borrowedLoan.id, status: 'returned', returnEventId: event.id,
+    }));
+    await act(async () => { borrowing.resolve({ loanId: 'next-loan' }); });
+    await waitFor(() => expect(result.current.state.offlinePendingCount).toBe(0));
+    expect(result.current.state.loans.filter(loan => loan.status === 'active')).toMatchObject([{ id: 'next-loan' }]);
+    expect(mockReturnKey).toHaveBeenCalledTimes(1);
+    expect(mockSyncLoan).toHaveBeenCalledTimes(1);
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
+  it('retries a timed-out return on restart using its original loan, timestamp and request ID', async () => {
+    const { cabinetId, borrowedKey, borrowedLoan, detail } = mockSharedCabinet();
+    const initial = await renderSession();
+    const returnedAt = '2026-12-15T07:40:00.000Z';
+    const key = { ...borrowedKey, status: 'available' as const, updatedAt: returnedAt };
+    const event: CabinetEvent = {
+      id: 'retry-return-event', type: 'return', cabinetId, keyId: key.id, relatedLoanId: borrowedLoan.id,
+      actorId: user.id, occurredAt: returnedAt, reversible: false, summaryData: {},
+    };
+    mockReturnKey.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Timed out'))
+      .mockResolvedValueOnce({ key, event, cabinetVersion: detail.cabinet.version + 1 });
+    await act(async () => {
+      await initial.result.current.actions.returnKey({ keyId: key.id, loanId: borrowedLoan.id, returnedAt });
+    });
+    await waitFor(() => expect(initial.result.current.state.online).toBe(false));
+    expect(initial.result.current.state.offlinePendingCount).toBe(1);
+    await initial.unmount();
+    mockGetCabinet.mockResolvedValueOnce({
+      ...detail, activeLoans: [], keys: [key], cabinet: { ...detail.cabinet, version: detail.cabinet.version + 1 },
+    });
+    const resumed = await renderSession();
+    expect(mockReturnKey).toHaveBeenCalledTimes(2);
+    expect(mockReturnKey.mock.calls[0][2]).toMatchObject({
+      loanId: borrowedLoan.id, returnedAt, requestId: expect.any(String),
+    });
+    expect(mockReturnKey.mock.calls[1]).toEqual(mockReturnKey.mock.calls[0]);
+    expect(resumed.result.current.state).toMatchObject({ offlinePendingCount: 0, offlineConflictCount: 0 });
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
+  it('keeps the original return by another member and the newer key status if refreshing fails', async () => {
+    const { cabinetId, borrowedKey, borrowedLoan, detail } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const event: CabinetEvent = {
+      id: 'earlier-return-event', type: 'return', cabinetId, keyId: borrowedKey.id, relatedLoanId: borrowedLoan.id,
+      actorId: detail.members[1]!.user.id, occurredAt: '2026-12-15T07:30:00.000Z', reversible: false, summaryData: {},
+    };
+    const key = { ...borrowedKey, updatedAt: '2026-12-15T07:35:00.000Z' };
+    const cabinetVersion = detail.cabinet.version + 2;
+    mockReturnKey.mockResolvedValueOnce({ key, event, cabinetVersion });
+    mockListCabinets.mockRejectedValueOnce(new ApiError(0, 'REQUEST_TIMEOUT', 'Workspace read failed'));
+    await act(async () => {
+      await result.current.actions.returnKey({
+        keyId: key.id, loanId: borrowedLoan.id, returnedAt: '2026-12-15T07:40:00.000Z', requestId: 'late-return',
+      });
+    });
+    await waitFor(() => expect(result.current.state.online).toBe(false));
+    const expected = {
+      cabinets: [{ id: cabinetId, version: cabinetVersion }], keys: expect.arrayContaining([key]), events: [event],
+      loans: [{ id: borrowedLoan.id, returnedAt: event.occurredAt, returnOperatorId: event.actorId, returnEventId: event.id }],
+    };
+    expect(result.current.state).toMatchObject(expected);
+    await expect(loadOfflineWorkspaceSnapshot(user.id)).resolves.toMatchObject(expected);
+    await expect(loadOfflineServerWorkspaceSnapshot(user.id)).resolves.toMatchObject(expected);
+  });
+
+  it('does not mark a key as returned on invalid input or local storage failure', async () => {
+    const { borrowedKey, borrowedLoan } = mockSharedCabinet();
+    const { result } = await renderSession();
+    const input = { keyId: borrowedKey.id, loanId: borrowedLoan.id, requestId: 'invalid-return' };
+    await act(async () => {
+      await expect(result.current.actions.returnKey({ ...input, loanId: 'unrelated-loan' }))
+        .rejects.toMatchObject({ code: 'NO_ACTIVE_LOAN' });
+      await expect(result.current.actions.returnKey({ ...input, returnedAt: '2026-01-01T00:00:00.000Z' }))
+        .rejects.toMatchObject({ code: 'LOAN_TIME_INVALID' });
+      jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('Storage full'));
+      await expect(result.current.actions.returnKey(input)).rejects.toThrow('Storage full');
+    });
+    expect(result.current.state.loans).toContainEqual(borrowedLoan);
+    expect(result.current.state.keys).toContainEqual(borrowedKey);
+    expect(mockReturnKey).not.toHaveBeenCalled();
+    await expect(loadOfflineOutbox(user.id)).resolves.toEqual([]);
+  });
+
   it('keeps a confirmed return and exact loan closure when the workspace read fails', async () => {
     const { cabinetId, borrowedKey, borrowedLoan, detail } = mockSharedCabinet();
     const { result } = await renderSession();

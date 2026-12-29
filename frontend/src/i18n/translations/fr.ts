@@ -232,7 +232,7 @@ export const fr = {
     auditNoticeTitle: 'Opération partagée et tracée', auditNoticeDescription: 'La validation crée un emprunt et ajoute un événement visible par tous les comptes associés.',
     confirmCheckout: 'Confirmer l’emprunt', submitting: 'Enregistrement…', submittingDescription: 'Vous pouvez revenir en arrière pendant le traitement. Consultez l’état de la clé dans l’armoire.', checkedOutTitle: 'Emprunt enregistré sur cet appareil', checkedOutDescription: 'La synchronisation est automatique dès que vous êtes en ligne.', done: 'Terminé',
     returnTitle: 'Restituer cette clé ?', returnDescription: 'Confirmez que %{key} a bien été remise à son emplacement.', cancel: 'Annuler',
-    confirmReturn: 'Confirmer le retour', returnedTitle: 'Clé restituée', returnedDescription: 'L’emprunt est clôturé et le retour a été ajouté au journal d’activité.',
+    confirmReturn: 'Confirmer le retour', returnedTitle: 'Retour enregistré sur cet appareil', returnedDescription: 'La synchronisation est automatique dès que vous êtes en ligne.',
     activeTitle: 'Emprunt en cours', activeDescription: '%{borrower} · retour prévu le %{date}', activeDetailTitle: 'Emprunt en cours',
     activeDetailDescription: 'Les coordonnées de l’emprunteur sont masquées pour les membres dans l’affichage habituel.',
     borrowedBy: 'Empruntée par %{name}', borrowerDetail: 'Emprunteur : %{borrower}', notProvided: 'Non renseigné',
